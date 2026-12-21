@@ -50,6 +50,9 @@ class Router:
         kw = {"ttft_slo_s": cfg.ttft_slo_s, "load_weight": cfg.load_weight}
         self.policies = {n: make_policy(n, **kw) for n in POLICIES}
         self.arms: dict[str, ArmStats] = {}
+        self.market: dict = {}
+        from .rollout import Shadow
+        self.shadow = Shadow()
         self.decisions: deque = deque(maxlen=500)
 
     def arm_for(self, session_key: str, override: str | None) -> str:
@@ -59,6 +62,9 @@ class Router:
             if override not in self.policies:
                 raise HTTPException(400, f"unknown policy {override}")
             return override
+        if self.cfg.rollout:
+            from .rollout import arm
+            return arm(self.cfg, session_key)[0]
         ab = self.cfg.ab_test
         if ab.enabled:
             bucket = int(hashlib.sha1(session_key.encode()).hexdigest(), 16) % 100
@@ -158,6 +164,23 @@ def _parse_prometheus(text: str) -> dict:
     return out
 
 
+async def _feeds_loop(router: Router, client: httpx.AsyncClient):
+    from . import feeds
+    while True:
+        fc = router.cfg.feeds or {}
+        if fc.get("enabled"):
+            def key(cid):
+                return (router.cfg.credentials.get(cid) or {}).get("key") if cid else None
+            router.market = await feeds.fetch_all(client, fc.get("openrouter_models") or [], key(fc.get("openrouter_credential")),
+                                                  key(fc.get("shadeform_credential")), bool(fc.get("carbon", True)))
+            for st in router.states:
+                b = router.backend_cfg.get(st.name)
+                if b is not None and b.gpu == "api":
+                    label = cat.PROVIDERS.get(b.provider, {}).get("label", b.provider).split()[0]
+                    st.external_ttft_s = feeds.provider_ttft_s(router.market, label, b.model)
+        await asyncio.sleep(max(60, float(fc.get("refresh_s", 300))))
+
+
 async def _scrape_loop(router: Router, client: httpx.AsyncClient):
     while True:
         for st in list(router.states):
@@ -189,11 +212,13 @@ def create_app(cfg: GatewayConfig, auth: AuthStore | None = None) -> FastAPI:
         limits = httpx.Limits(max_connections=1000, max_keepalive_connections=200)
         app.state.client = httpx.AsyncClient(timeout=cfg.request_timeout_s, limits=limits)
         task = asyncio.create_task(_scrape_loop(router, app.state.client)) if cfg.scrape_interval_s > 0 else None
+        feeds_task = asyncio.create_task(_feeds_loop(router, app.state.client))
         if auth.setup_code:
             print(f"\n  Humboldt console: open /ui and create the admin account with setup code {auth.setup_code}\n", flush=True)
         yield
         if task:
             task.cancel()
+        feeds_task.cancel()
         await app.state.client.aclose()
 
     app = FastAPI(title="Humboldt", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -248,6 +273,7 @@ def create_app(cfg: GatewayConfig, auth: AuthStore | None = None) -> FastAPI:
         arm = router.arm_for(skey, request.headers.get("x-humboldt-policy"))
         policy = router.policies[arm]
         req = RouteRequest(region, ptoks, hashes, skey, body.get("max_tokens") or 256, chunks)
+        shadow_on = bool(cfg.rollout) and cfg.rollout.get("mode") == "shadow" and not request.headers.get("x-humboldt-policy")
         stream = bool(body.get("stream"))
         client: httpx.AsyncClient = request.app.state.client
 
@@ -261,6 +287,8 @@ def create_app(cfg: GatewayConfig, auth: AuthStore | None = None) -> FastAPI:
             except (ValueError, ZeroDivisionError):   # no backend left that this caller may use
                 last_err = last_err or "no healthy backend in the sites this caller's data may go to"
                 break
+            if shadow_on and not tried:
+                _record_shadow(router, req, d.backend)
             tried.add(d.backend)
             st = router.view.by_name[d.backend]
             b = router.backend_cfg[d.backend]
@@ -579,6 +607,132 @@ def _mount_console(app: FastAPI, router: Router):
         save_config(cfg)
         return {"ok": True}
 
+    # ---- rollout, pilot, trust
+    from . import rollout as RO
+
+    def rollout_view():
+        r = RO.settings(cfg)
+        return {**r, "policy": cfg.policy, "shadow": router.shadow.summary(),
+                "arms": {k: v.summary() for k, v in router.arms.items()}}
+
+    @app.get("/humboldt/rollout", dependencies=guard)
+    async def get_rollout():
+        return rollout_view()
+
+    @app.put("/humboldt/rollout", dependencies=guard)
+    async def put_rollout(request: Request):
+        body = await request.json()
+        r = {**RO.settings(cfg)}
+        if "mode" in body:
+            if body["mode"] not in ("shadow", "canary", "split", "full", "stopped"):
+                raise HTTPException(400, "Mode must be shadow, canary, split, full or stopped.")
+            r["mode"] = body["mode"]
+            r.pop("stopped", None)
+        for k in ("canary_pct", "split_pct"):
+            if k in body:
+                r[k] = min(100, max(1, int(body[k])))
+        if "control_policy" in body:
+            if body["control_policy"] not in POLICIES or body["control_policy"] == cfg.policy:
+                raise HTTPException(400, "Choose a different policy for the current setup.")
+            r["control_policy"] = body["control_policy"]
+        if "guardrail" in body:
+            g = body["guardrail"]
+            r["guardrail"] = {"max_p95_regression_pct": max(1, float(g.get("max_p95_regression_pct", 20))),
+                              "max_error_rate_pct": max(0.1, float(g.get("max_error_rate_pct", 2))),
+                              "min_requests": max(50, int(g.get("min_requests", 200)))}
+        cfg.rollout = r
+        save_config(cfg)
+        return rollout_view()
+
+    @app.post("/humboldt/rollout/stop", dependencies=guard)
+    async def stop_rollout():
+        RO.trip(cfg, "Stopped by hand from the console")
+        save_config(cfg)
+        return rollout_view()
+
+    @app.get("/humboldt/pilot", dependencies=guard)
+    async def get_pilot():
+        return {"plan": cfg.pilot or {}, "verdict": RO.pilot_verdict(cfg, router.arms), "rollout": RO.settings(cfg)}
+
+    @app.put("/humboldt/pilot", dependencies=guard)
+    async def put_pilot(request: Request):
+        b = await request.json()
+        if b.get("metric") not in RO.METRICS:
+            raise HTTPException(400, "Metric must be ttft_p50, ttft_p95 or ttft_p99.")
+        cfg.pilot = {"customer": str(b.get("customer", ""))[:120], "metric": b["metric"],
+                     "target_improvement_pct": max(1.0, min(90.0, float(b.get("target_improvement_pct", 20)))),
+                     "min_requests": max(500, int(b.get("min_requests", 5000))),
+                     "start": str(b.get("start", ""))[:20], "end": str(b.get("end", ""))[:20],
+                     "pilot_fee": str(b.get("pilot_fee", ""))[:60], "conversion": str(b.get("conversion", ""))[:400],
+                     "agreed_at": time.time()}
+        save_config(cfg)
+        return {"plan": cfg.pilot, "verdict": RO.pilot_verdict(cfg, router.arms)}
+
+    @app.get("/humboldt/pilot/report", dependencies=guard, include_in_schema=False)
+    async def pilot_report():
+        from .pilot_report import render
+        from fastapi.responses import HTMLResponse
+        return HTMLResponse(render(cfg, router, RO.pilot_verdict(cfg, router.arms)),
+                            headers={"content-security-policy": "default-src 'none'; style-src 'unsafe-inline'"})
+
+    @app.get("/humboldt/trust", dependencies=guard)
+    async def trust():
+        from .auth import auth_path
+        from .config import _secrets_path
+        sp = _secrets_path(cfg.config_path) if cfg.config_path else None
+        ap = auth_path(cfg.config_path)
+        mode = lambda p: format(os.stat(p).st_mode & 0o777, "04o") if p and p.exists() else None
+        fc = cfg.feeds or {}
+        outbound = ["the inference servers you configured (requests are forwarded there)"]
+        if fc.get("enabled"):
+            outbound += ["openrouter.ai (public model statistics)" for _ in [0] if fc.get("openrouter_models")]
+            outbound += ["api.shadeform.ai (public GPU prices)"]
+            if fc.get("carbon", True):
+                outbound.append("api.carbonintensity.org.uk (public grid data)")
+        return {
+            "prompt_content_stored": False,
+            "stored": {"prefix_hashes": sum(len(c) for c in router.index.caches.values()),
+                       "decision_log_entries": len(router.decisions),
+                       "timing_samples": sum(len(a.ttft) for a in router.arms.values())},
+            "retention": "In memory only. Restarting the gateway clears hashes, decisions and timings.",
+            "outbound_connections": outbound,
+            "data_residency": {r: sorted(s) for r, s in cfg.data_residency.items()} or "no limits set",
+            "api_keys": {"count": len(cfg.credentials), "file_mode": mode(sp), "in_config_file": False},
+            "admin_account": {"configured": auth.configured, "password_hash": "PBKDF2-SHA256, 600,000 iterations",
+                              "file_mode": mode(ap)},
+            "sessions": "HttpOnly, SameSite=Strict cookies; 12-hour idle expiry",
+            "inference_endpoint_auth": "not yet: keep /v1 on a private network or behind your API gateway",
+        }
+
+    # ---- live market data
+    @app.get("/humboldt/market", dependencies=guard)
+    async def get_market():
+        from .feeds import cheapest_by_gpu
+        m = router.market or {}
+        return {"settings": {k: v for k, v in (cfg.feeds or {}).items()},
+                "fetched_at": m.get("fetched_at"), "errors": m.get("errors", {}),
+                "providers": m.get("openrouter", []), "gpus_cheapest": cheapest_by_gpu(m.get("gpus", [])),
+                "gpu_offers": len(m.get("gpus", [])), "carbon_uk": m.get("carbon_uk", [])}
+
+    @app.put("/humboldt/feeds", dependencies=guard)
+    async def put_feeds(request: Request):
+        body = await request.json()
+        models = [str(x).strip() for x in body.get("openrouter_models", []) if str(x).strip()]
+        for cid in (body.get("openrouter_credential"), body.get("shadeform_credential")):
+            if cid and cid not in cfg.credentials:
+                raise HTTPException(400, "That API key no longer exists. Choose another in the list.")
+        cfg.feeds = {"enabled": bool(body.get("enabled")), "openrouter_models": models[:20],
+                     "openrouter_credential": body.get("openrouter_credential") or None,
+                     "shadeform_credential": body.get("shadeform_credential") or None,
+                     "carbon": bool(body.get("carbon", True)), "refresh_s": max(60, int(body.get("refresh_s", 300)))}
+        save_config(cfg)
+        if cfg.feeds["enabled"]:
+            from . import feeds as F
+            key = lambda cid: (cfg.credentials.get(cid) or {}).get("key") if cid else None
+            router.market = await F.fetch_all(request.app.state.client, models, key(cfg.feeds["openrouter_credential"]),
+                                              key(cfg.feeds["shadeform_credential"]), cfg.feeds["carbon"])
+        return await get_market()
+
     # ---- routing
     def routing_view() -> dict:
         regions = sorted({r for r, _ in cfg.rtt_ms} | {cfg.default_region})
@@ -637,6 +791,21 @@ def _mount_console(app: FastAPI, router: Router):
         return routing_view()
 
 
+def _record_shadow(router: Router, req: RouteRequest, control_backend: str) -> None:
+    """Shadow mode: what Humboldt would have chosen, priced on the same estimator. Touches no traffic."""
+    try:
+        h = router.policies[router.cfg.policy]
+        hd = h.choose(req, router.view)
+        cs, ce = router.view.by_name[control_backend], router.view.by_name[hd.backend]
+        est_c = h.estimate(req, cs, router.view)[0]
+        est_h = h.estimate(req, ce, router.view)[0]
+        near = min(router.view.rtt_s(req.client_region, b.site) for b in router.view.backends)
+        router.shadow.add(control_backend, hd.backend, est_c, est_h,
+                          router.view.rtt_s(req.client_region, ce.site) > near + 1e-9)
+    except (ValueError, ZeroDivisionError, KeyError, AttributeError):
+        pass
+
+
 def _auth(b, cfg) -> dict:
     cred = cfg.credentials.get(b.credential) if b.credential else None
     key = (cred or {}).get("key") or b.api_key or (os.environ.get(b.api_key_env) if b.api_key_env else None)
@@ -655,6 +824,12 @@ def _finish(router: Router, ctx: dict, ttft: float, e2e: float, content: str, us
         details = usage.get("prompt_tokens_details") or {}
         cached = details.get("cached_tokens")
     router.stats(ctx["arm"]).add(ttft, e2e, ctx["overhead_ms"], ctx["ptoks"], cached)
+    if router.cfg.rollout:
+        from .rollout import check_guardrail, trip
+        reason = check_guardrail(router.cfg, router.arms)
+        if reason:
+            trip(router.cfg, reason)
+            save_config(router.cfg)
 
 
 async def _relay_stream(router: Router, resp: httpx.Response, ctx: dict):

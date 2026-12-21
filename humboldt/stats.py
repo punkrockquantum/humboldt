@@ -43,10 +43,10 @@ class ArmStats:
         }
 
 
-def bootstrap_diff(a: list, b: list, p: float = 95, n: int = 400, seed: int = 0) -> dict:
+def bootstrap_diff(a: list, b: list, p: float = 95, n: int = 400, seed: int = 0, min_n: int = 30) -> dict:
     """CI for (pct_p(b) - pct_p(a)) / pct_p(a): relative change of treatment b vs control a."""
-    if len(a) < 30 or len(b) < 30:
-        return {"note": "need at least 30 requests per arm"}
+    if len(a) < min_n or len(b) < min_n:
+        return {"note": f"need at least {min_n} requests per arm"}
     rng = random.Random(seed)
     base = pct(a, p)
     point = (pct(b, p) - base) / base

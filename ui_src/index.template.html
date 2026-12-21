@@ -123,6 +123,7 @@ p.lede{color:var(--ink-2);max-width:64ch;margin:0}
 
 /* tables */
 table{width:100%;border-collapse:collapse;font-size:14px}
+.prose td{font-variant-numeric:normal}
 th{text-align:left;font-weight:600;color:var(--ink-2);font-size:13px;padding:8px 10px;border-bottom:1px solid var(--rule)}
 td{padding:10px;border-bottom:1px solid var(--rule);vertical-align:middle}
 th:first-child,td:first-child{padding-left:0}
@@ -247,6 +248,8 @@ details.figs summary{cursor:pointer;font-size:14px;font-weight:600}
     <button data-view="connectors">Connectors</button>
     <button data-view="routing">Routing</button>
     <button data-view="decisions">Decisions</button>
+    <button data-view="pilot">Pilot</button>
+    <button data-view="market">Market</button>
     <button data-view="settings">Settings</button>
   </div>
   <div class="source" id="source"><div class="who" id="who" hidden style="padding:0 0 10px"></div><i></i><span>Connecting…</span></div>
@@ -302,6 +305,26 @@ details.figs summary{cursor:pointer;font-size:14px;font-weight:600}
     <form id="routing-form" novalidate></form>
   </section>
 
+  <!-- Pilot -->
+  <section id="view-pilot" hidden>
+    <div class="head"><div><h1>Pilot<span class="demo-pill" data-demo hidden>Demo data</span></h1><p class="lede">Agree what success means before the pilot starts. The gateway measures it against the customer's current setup, running side by side, and gives a verdict.</p></div>
+      <a class="btn" id="pilot-report" href="/humboldt/pilot/report" target="_blank" rel="noopener">Open pilot report</a></div>
+    <div id="pilot-verdict"></div>
+    <h2>Rollout</h2>
+    <p class="muted" style="max-width:70ch;margin:0">Start in shadow mode: Humboldt watches live traffic and records what it would have done, changing nothing. Then route a small canary share, then the agreed split for the measurement. The safety switch hands everything back to the current setup if Humboldt does worse.</p>
+    <form id="rollout-form" novalidate></form>
+    <h2>Success criteria</h2>
+    <form id="pilot-form" novalidate></form>
+  </section>
+
+  <!-- Market -->
+  <section id="view-market" hidden>
+    <div class="head"><div><h1>Market<span class="demo-pill" data-demo hidden>Demo data</span></h1><p class="lede">Live public data: how fast API providers are answering right now, what GPUs cost by cloud and region, and how clean each UK grid region's power is. Provider speeds feed straight into routing for API connectors.</p></div></div>
+    <div id="market-body"></div>
+    <h2>Sources</h2>
+    <form id="feeds-form" novalidate></form>
+  </section>
+
   <!-- Settings -->
   <section id="view-settings" hidden>
     <div class="head"><div><h1>Settings</h1><p class="lede">API keys for providers and endpoints, and your account.</p></div></div>
@@ -315,6 +338,9 @@ details.figs summary{cursor:pointer;font-size:14px;font-weight:600}
       <button class="btn primary" type="submit">Save key</button>
     </form>
     <p class="error" id="k-error" role="alert"></p>
+    <h2>Trust and data</h2>
+    <p class="muted" style="max-width:70ch;margin:0">What this gateway stores, where data goes, and how it is protected, read live from the running gateway. The full write-up is in docs/TRUST.md.</p>
+    <div id="trust"></div>
     <h2>Account</h2>
     <p class="muted" id="acct-line" style="margin:0"></p>
     <form class="pwform" id="pw-form" novalidate>
@@ -432,6 +458,20 @@ const demo = (() => {
     {name:"va-2",url:"http://10.40.0.12:8000",site:"virginia",tier:"own",provider:"vllm",gpu:"H200-141G",gpu_count:1,model:"meta-llama/Llama-3.1-8B-Instruct",slots:16,prefill_tps:6180,decode_tps:120,cache_tokens:846099,cost_per_hour:3.2,has_key:false,healthy:true,inflight:0},
     {name:"spill-together",url:"https://api.together.xyz",site:"frankfurt",tier:"partner",provider:"together",gpu:"api",gpu_count:1,model:"meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo",slots:16,prefill_tps:4000,decode_tps:50,cache_tokens:200000,cost_per_hour:null,credential:"together-production",has_key:true,healthy:true,inflight:0},
   ];
+  const rollout = {mode: "split", canary_pct: 5, split_pct: 50, control_policy: "geo_round_robin",
+    guardrail: {max_p95_regression_pct: 20, max_error_rate_pct: 2, min_requests: 200}};
+  const pilot = {customer: "Example GPU cloud (demo)", metric: "ttft_p99", target_improvement_pct: 20, min_requests: 5000,
+    start: "2027-01-15", end: "2027-04-15", pilot_fee: "$50,000 for 90 days", conversion: "Annual licence at 20% of measured GPU savings, minimum $250,000"};
+  const feedSettings = {enabled: true, openrouter_models: ["meta-llama/llama-3.1-8b-instruct"], carbon: true};
+  const demoRollout = () => ({...structuredClone(rollout), policy: "humboldt", shadow: {requests: 0}, arms: {}});
+  const demoVerdict = () => ({status: "undecided", detail: "Demo figures. The 95% range still includes both outcomes. Keep collecting.", metric: "ttft_p99",
+    change: -0.18, ci95: [-0.27, 0.02], control_value_s: 2.96, humboldt_value_s: 2.43, requests_per_side: 3120, target_change: -0.2});
+  const demoMarket = () => ({settings: feedSettings, fetched_at: Date.now() / 1000, errors: {},
+    providers: [["Groq", 190, 410, 520], ["Cerebras", 240, 600, 1450], ["Together", 310, 900, 140], ["Fireworks", 280, 760, 160], ["DeepInfra", 420, 1300, 95]].map(([pr, p50, p99, tps]) => ({
+      model: "meta-llama/llama-3.1-8b-instruct", provider: pr, ttft_p50_ms: p50, ttft_p99_ms: p99, throughput_p50: tps, uptime_30m: 99.8, price_prompt_per_mtok: 0.06})),
+    gpus_cheapest: [["H100", "hyperstack", "Norway", 1.9], ["H200", "nebius", "Finland", 2.95], ["B200", "lambda", "Texas", 4.49], ["A100", "massedcompute", "Kansas City", 1.15]].map(([g, c, r, u]) => ({
+      gpu_type: g, cloud: c, region_name: r, usd_per_gpu_hour: u, num_gpus: 8})), gpu_offers: 412,
+    carbon_uk: [["North Scotland", 12, "very low"], ["London", 182, "moderate"], ["South Wales", 214, "high"]].map(([r, g, i]) => ({region: r, gco2_per_kwh: g, index: i}))});
   const creds = [{id:"together-production",name:"Together production",provider:"together",ending:"9f2c",added:Date.now()/1000-86400*3}];
   const routing = {policy:"humboldt",ttft_slo_s:2,load_weight:0.25,default_region:"london",spillover:true,
     ab_test:{enabled:true,treatment_pct:50,control_policy:"geo_round_robin"},regions:["frankfurt","london","virginia"],
@@ -495,6 +535,18 @@ const demo = (() => {
       creds.splice(creds.findIndex(c => c.id === km[1]), 1); return {ok:true};
     }
     if (p === "/humboldt/auth/password") throw new Error("Password changes need a running gateway.");
+    if (p === "/humboldt/rollout" && method === "GET") return demoRollout();
+    if (p === "/humboldt/rollout" && method === "PUT") { Object.assign(rollout, body); delete rollout.stopped; return demoRollout(); }
+    if (p === "/humboldt/rollout/stop") { rollout.mode = "stopped"; rollout.stopped = {reason: "Stopped by hand from the console", at: Date.now() / 1000}; return demoRollout(); }
+    if (p === "/humboldt/pilot" && method === "GET") return {plan: pilot, verdict: demoVerdict(), rollout};
+    if (p === "/humboldt/pilot" && method === "PUT") { Object.assign(pilot, body, {agreed_at: Date.now() / 1000}); return {plan: pilot, verdict: demoVerdict(), rollout}; }
+    if (p === "/humboldt/market" && method === "GET") return demoMarket();
+    if (p === "/humboldt/feeds") { Object.assign(feedSettings, body); return demoMarket(); }
+    if (p === "/humboldt/trust") return {prompt_content_stored: false, stored: {prefix_hashes: 48211, decision_log_entries: 500, timing_samples: 20000},
+      retention: "In memory only. Restarting the gateway clears hashes, decisions and timings.",
+      outbound_connections: ["the inference servers you configured (requests are forwarded there)"], data_residency: {europe: ["london"]},
+      api_keys: {count: creds.length, file_mode: "0600", in_config_file: false}, admin_account: {configured: true, password_hash: "PBKDF2-SHA256, 600,000 iterations", file_mode: "0600"},
+      sessions: "HttpOnly, SameSite=Strict cookies; 12-hour idle expiry", inference_endpoint_auth: "not yet: keep /v1 on a private network or behind your API gateway"};
     if (p === "/humboldt/auth/logout") return {ok:true};
     if (p === "/humboldt/connectors/test") {
       await new Promise(r => setTimeout(r, 500));
@@ -821,12 +873,12 @@ function renderFigures() {
     [arm.router_overhead_p50_ms != null ? fmt(arm.router_overhead_p50_ms, 1) + " ms" : "–", "added by the router, median"],
     [fmt(total), "requests routed since reset"],
   ].map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join("");
-  const ab = S.routing && S.routing.ab_test, ch = st.ab_ttft_p95_change, p = $("#pilot");
-  if (ab && ab.enabled) {
+  const p = $("#pilot"), ro = S.rollout, v = S.pilot && S.pilot.verdict;
+  if (ro && ro.mode !== "full") {
     p.hidden = false;
-    p.innerHTML = ch && ch.relative_change != null
-      ? `Pilot comparison, ${ab.treatment_pct}% of conversations on ${esc(policyName(S.routing.policy))}: p95 time to first token <b>${ch.relative_change < 0 ? "down" : "up"} ${fmt(Math.abs(ch.relative_change) * 100)}%</b> against ${esc(policyName(ab.control_policy))} (95% confidence: ${fmt(Math.abs(ch.ci95_high) * 100)}% to ${fmt(Math.abs(ch.ci95_low) * 100)}%).`
-      : `Pilot comparison is on. Results appear once each side has 30 requests.`;
+    const m = {shadow: "Shadow mode: Humboldt is watching and changing nothing.", canary: `Canary: ${ro.canary_pct}% of conversations on Humboldt.`,
+      split: `Pilot split: ${ro.split_pct}% of conversations on Humboldt.`, stopped: `Stopped: everything is going the current way. ${ro.stopped ? esc(ro.stopped.reason) + "." : ""}`}[ro.mode];
+    p.innerHTML = `${m} ${v && v.status && v.status !== "no plan" ? `Pilot verdict: <b>${esc(v.status)}</b>. ${esc(v.detail)}` : ""} <a href="#" data-go="pilot">Pilot page</a>`;
   } else p.hidden = true;
 }
 
@@ -993,15 +1045,6 @@ function renderRouting() {
   <div class="panel"><div class="lbl"><b>Callers without a region</b><span>Used when a request has no X-Client-Region header.</span></div><div>
     <select id="defregion" style="max-width:260px">${regions.map(x => `<option value="${esc(x)}" ${x === r.default_region ? "selected" : ""}>${esc(cap(x))}</option>`).join("")}</select>
   </div></div>
-  <div class="panel"><div class="lbl"><b>Pilot comparison</b><span>Split conversations between two policies and measure the difference. Each conversation stays on one side.</span></div><div>
-    <label class="check"><input type="checkbox" id="ab-on" ${r.ab_test.enabled ? "checked" : ""}><div><b>Split traffic</b><span>Results appear on the Fleet page with a 95% confidence range.</span></div></label>
-    <div id="ab-opts" ${r.ab_test.enabled ? "" : "hidden"}>
-      <label class="f" for="ab-pct">Share on the main policy: <span id="ab-pct-val">${r.ab_test.treatment_pct}%</span></label>
-      <input type="range" id="ab-pct" min="5" max="95" step="5" value="${r.ab_test.treatment_pct}">
-      <label class="f" for="ab-ctl">Compare against</label>
-      <select id="ab-ctl" style="max-width:320px">${pol.filter(p => p.id !== "humboldt").map(p => `<option value="${p.id}" ${p.id === r.ab_test.control_policy ? "selected" : ""}>${esc(policyName(p.id))}</option>`).join("")}</select>
-    </div>
-  </div></div>
   <div class="panel"><div class="lbl"><b>Shared cache per site</b><span>If servers in a site share a context store (for example LMCache's shared or peer-to-peer store), its size in tokens. 0 means none.</span></div><div>
     <input type="number" id="sitecache" min="0" step="1000000" value="${r.site_cache_tokens || 0}" style="max-width:260px" aria-label="Shared cache per site in tokens">
   </div></div>
@@ -1019,18 +1062,167 @@ function renderRouting() {
   const f = $("#routing-form");
   $("#slo").oninput = e => $("#slo-val").textContent = fmt(+e.target.value, 1) + " s";
   $("#lw").oninput = e => $("#lw-val").textContent = fmt(+e.target.value, 2);
-  $("#ab-on").onchange = e => $("#ab-opts").hidden = !e.target.checked;
-  $("#ab-pct").oninput = e => $("#ab-pct-val").textContent = e.target.value + "%";
   f.onsubmit = async e => {
     e.preventDefault();
     const body = {policy: f.querySelector("input[name=policy]:checked").value, ttft_slo_s: +$("#slo").value, load_weight: +$("#lw").value,
       default_region: $("#defregion").value, site_cache_tokens: +$("#sitecache").value || 0,
       data_residency: Object.fromEntries(regions.map(reg => [reg, siteList.filter(s => f.querySelector(`input[data-res-reg="${reg}"][data-res-site="${s}"]`).checked)])
-        .filter(([, allowed]) => allowed.length < siteList.length)), ab_test: {enabled: $("#ab-on").checked, treatment_pct: +$("#ab-pct").value, control_policy: $("#ab-ctl").value},
+        .filter(([, allowed]) => allowed.length < siteList.length)),
       rtt_ms: [...f.querySelectorAll("input[data-reg]")].filter(i => i.value !== "").map(i => ({region: i.dataset.reg, site: i.dataset.site, ms: +i.value}))};
     try { S.routing = await api("PUT", "/humboldt/routing", body); toast("Routing saved"); renderFigures(); }
     catch (err) { $("#r-error").textContent = err.message; }
   };
+}
+
+// ------------------------------------------------------------------ pilot
+const MODES = [["shadow", "Shadow", "Humboldt decides in parallel and records what it would have done. Traffic is untouched."],
+  ["canary", "Canary", "A small share of conversations goes through Humboldt."],
+  ["split", "Split for the pilot measurement", "The agreed share goes through Humboldt; the rest is the control group."],
+  ["full", "Full", "Humboldt routes everything."]];
+
+function renderPilotStatus() {
+  const ro = S.rollout, pv = S.pilot;
+  if (!ro) return;
+  const v = pv && pv.verdict;
+  const col = {met: "var(--current)", "not met": "var(--fault)"}[v && v.status] || "var(--buoy)";
+  let html = "";
+  if (ro.mode === "stopped" && ro.stopped) html += `<p class="demo-note" style="border-color:var(--fault)">Stopped: ${esc(ro.stopped.reason)}. Everything is going the current way until you resume.</p>`;
+  if (v) {
+    html += `<div class="figures" style="margin-top:0"><div><b style="color:${col};text-shadow:none">${esc(cap(v.status || "no plan"))}</b><span>${esc(v.detail || "")}</span></div>` +
+      (v.change != null ? `<div><b>${v.change < 0 ? "−" : "+"}${fmt(Math.abs(v.change) * 100)}%</b><span>${esc((v.metric || "").replace("ttft_", "").toUpperCase())} time to first token against the current setup (95% range ${fmt(v.ci95[0] * 100)}% to ${fmt(v.ci95[1] * 100)}%)</span></div>
+        <div><b>${fmt(v.control_value_s, 2)} s → ${fmt(v.humboldt_value_s, 2)} s</b><span>current setup, then Humboldt</span></div><div><b>${fmt(v.requests_per_side)}</b><span>requests per side</span></div>` : "") + `</div>`;
+  }
+  const sh = ro.shadow || {};
+  if (sh.requests) html += `<p class="pilot">Shadow, ${fmt(sh.requests)} requests: Humboldt would have routed <b>${fmt(sh.would_route_differently_pct)}%</b> differently, ${fmt(sh.would_move_to_other_site_pct, 1)}% to another site. Estimated p95 time to first token ${fmt(sh.estimated_ttft_p95_control_s, 2)} s now, ${fmt(sh.estimated_ttft_p95_humboldt_s, 2)} s with Humboldt. ${esc(sh.note)}</p>`;
+  $("#pilot-verdict").innerHTML = html;
+}
+
+function renderPilotForms() {
+  const ro = S.rollout, plan = (S.pilot && S.pilot.plan) || {};
+  if (!ro) return;
+  const pol = S.catalog.policies.filter(p => p.id !== "humboldt");
+  const g = ro.guardrail || {};
+  $("#rollout-form").innerHTML = `
+  <div class="panel"><div class="lbl"><b>Mode</b><span>Each conversation stays on one side throughout.</span></div><div>
+    ${MODES.map(([id, name, d]) => `<label class="check"><input type="radio" name="mode" value="${id}" ${ro.mode === id ? "checked" : ""}><div><b>${name}</b><span>${d}</span></div></label>`).join("")}
+    <div class="row" style="margin-top:8px">
+      <div><label class="f" for="ro-canary">Canary share, %</label><input id="ro-canary" type="number" min="1" max="50" value="${ro.canary_pct}"></div>
+      <div><label class="f" for="ro-split">Split share, %</label><input id="ro-split" type="number" min="1" max="100" value="${ro.split_pct}"></div>
+    </div>
+    <label class="f" for="ro-control">The customer's current setup (control)</label>
+    <select id="ro-control" style="max-width:360px">${pol.map(p => `<option value="${p.id}" ${p.id === ro.control_policy ? "selected" : ""}>${esc(policyName(p.id))}</option>`).join("")}</select>
+  </div></div>
+  <div class="panel"><div class="lbl"><b>Safety switch</b><span>Hands everything back to the current setup when Humboldt is worse than allowed, once both sides have enough requests.</span></div><div>
+    <div class="row4" style="grid-template-columns:repeat(3,1fr)">
+      <div><label class="f" for="g-p95">Max p95 worse by, %</label><input id="g-p95" type="number" min="1" value="${g.max_p95_regression_pct}"></div>
+      <div><label class="f" for="g-err">Max error rate, %</label><input id="g-err" type="number" min="0.1" step="0.1" value="${g.max_error_rate_pct}"></div>
+      <div><label class="f" for="g-min">Requests per side first</label><input id="g-min" type="number" min="50" value="${g.min_requests}"></div>
+    </div>
+  </div></div>
+  <div class="savebar" style="position:static"><button type="submit" class="btn primary">Save rollout</button><button type="button" class="btn danger" id="ro-stop">Stop now</button><span class="error" id="ro-error" role="alert"></span></div>`;
+  $("#rollout-form").onsubmit = async e => {
+    e.preventDefault(); $("#ro-error").textContent = "";
+    try {
+      S.rollout = await api("PUT", "/humboldt/rollout", {mode: $("#rollout-form").querySelector("input[name=mode]:checked").value,
+        canary_pct: +$("#ro-canary").value, split_pct: +$("#ro-split").value, control_policy: $("#ro-control").value,
+        guardrail: {max_p95_regression_pct: +$("#g-p95").value, max_error_rate_pct: +$("#g-err").value, min_requests: +$("#g-min").value}});
+      toast("Rollout saved"); renderPilotStatus();
+    } catch (x) { $("#ro-error").textContent = x.message; }
+  };
+  $("#ro-stop").onclick = async () => {
+    try { S.rollout = await api("POST", "/humboldt/rollout/stop"); toast("Stopped. Traffic is going the current way."); renderPilotForms(); renderPilotStatus(); }
+    catch (x) { $("#ro-error").textContent = x.message; }
+  };
+  $("#pilot-form").innerHTML = `
+  <div class="panel"><div class="lbl"><b>What counts as success</b><span>Fixed before the pilot starts and printed on the report.</span></div><div>
+    <label class="f" for="pl-customer">Customer</label><input id="pl-customer" type="text" value="${esc(plan.customer || "")}">
+    <div class="row">
+      <div><label class="f" for="pl-metric">Measure</label><select id="pl-metric">${[["ttft_p99", "p99 time to first token"], ["ttft_p95", "p95 time to first token"], ["ttft_p50", "Median time to first token"]].map(([v, l]) => `<option value="${v}" ${(plan.metric || "ttft_p99") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <div><label class="f" for="pl-target">Improvement needed, %</label><input id="pl-target" type="number" min="1" max="90" value="${plan.target_improvement_pct || 20}"></div>
+    </div>
+    <div class="row">
+      <div><label class="f" for="pl-min">Requests per side before a verdict</label><input id="pl-min" type="number" min="500" value="${plan.min_requests || 5000}"></div>
+      <div><label class="f" for="pl-fee">Pilot fee</label><input id="pl-fee" type="text" value="${esc(plan.pilot_fee || "")}" placeholder="$50,000 for 90 days"></div>
+    </div>
+    <div class="row">
+      <div><label class="f" for="pl-start">Start</label><input id="pl-start" type="text" value="${esc(plan.start || "")}" placeholder="2027-01-15"></div>
+      <div><label class="f" for="pl-end">End</label><input id="pl-end" type="text" value="${esc(plan.end || "")}" placeholder="2027-04-15"></div>
+    </div>
+    <label class="f" for="pl-conv">If the target is met</label><input id="pl-conv" type="text" value="${esc(plan.conversion || "")}" placeholder="Annual licence at 20% of measured GPU savings, minimum $250,000">
+    <div class="hint">The verdict is "met" only if the measured improvement reaches the target and the whole 95% range is an improvement.</div>
+  </div></div>
+  <div class="savebar" style="position:static"><button type="submit" class="btn primary">Save criteria</button><span class="error" id="pl-error" role="alert"></span></div>`;
+  $("#pilot-form").onsubmit = async e => {
+    e.preventDefault(); $("#pl-error").textContent = "";
+    try {
+      S.pilot = await api("PUT", "/humboldt/pilot", {customer: $("#pl-customer").value, metric: $("#pl-metric").value,
+        target_improvement_pct: +$("#pl-target").value, min_requests: +$("#pl-min").value, pilot_fee: $("#pl-fee").value,
+        start: $("#pl-start").value, end: $("#pl-end").value, conversion: $("#pl-conv").value});
+      toast("Success criteria saved"); renderPilotStatus();
+    } catch (x) { $("#pl-error").textContent = x.message; }
+  };
+}
+
+// ------------------------------------------------------------------ market
+function renderMarket() {
+  const m = S.market;
+  if (!m) return;
+  const errs = Object.entries(m.errors || {});
+  let html = m.fetched_at ? `<p class="muted" style="margin:0 0 12px">Updated ${new Date(m.fetched_at * 1000).toLocaleTimeString("en-GB")}.</p>` : `<p class="empty">Turn on the sources below to load live data.</p>`;
+  if (errs.length) html += `<p class="demo-note" style="border-color:var(--fault)">${errs.map(([k, v]) => `${esc(k)}: ${esc(v)}`).join("<br>")}</p>`;
+  if ((m.providers || []).length) html += `<h2>API providers, last 30 minutes</h2><table><tr><th>Model</th><th>Provider</th><th class="num">First token, median</th><th class="num">p99</th><th class="num">Tokens/s</th><th class="num hide-sm">Uptime</th><th class="num hide-sm">$ per M input</th></tr>` +
+    m.providers.slice().sort((a, b) => (a.ttft_p50_ms ?? 1e9) - (b.ttft_p50_ms ?? 1e9)).map(r => `<tr><td>${esc(r.model.split("/").pop())}</td><td><b>${esc(r.provider)}</b></td>
+      <td class="num">${r.ttft_p50_ms != null ? fmt(r.ttft_p50_ms) + " ms" : `<span class="dim">needs key</span>`}</td><td class="num">${r.ttft_p99_ms != null ? fmt(r.ttft_p99_ms) + " ms" : "–"}</td>
+      <td class="num">${r.throughput_p50 != null ? fmt(r.throughput_p50) : "–"}</td><td class="num hide-sm">${r.uptime_30m != null ? fmt(r.uptime_30m, 1) + "%" : "–"}</td>
+      <td class="num hide-sm">${r.price_prompt_per_mtok != null ? "$" + fmt(r.price_prompt_per_mtok, 2) : "–"}</td></tr>`).join("") + `</table>`;
+  if ((m.gpus_cheapest || []).length) html += `<h2>Cheapest available GPU by type</h2><p class="muted" style="margin:0 0 8px">From ${fmt(m.gpu_offers)} on-demand offers across GPU clouds.</p><table><tr><th>GPU</th><th>Cloud</th><th>Region</th><th class="num">$ per GPU-hour</th><th class="num hide-sm">GPUs per machine</th></tr>` +
+    m.gpus_cheapest.slice(0, 15).map(r => `<tr><td><b>${esc(r.gpu_type)}</b></td><td>${esc(r.cloud)}</td><td>${esc(r.region_name || r.region)}</td><td class="num">$${fmt(r.usd_per_gpu_hour, 2)}</td><td class="num hide-sm">${fmt(r.num_gpus)}</td></tr>`).join("") + `</table>`;
+  if ((m.carbon_uk || []).length) html += `<h2>UK grid carbon intensity, now</h2><table><tr><th>Region</th><th class="num">g CO₂ per kWh</th><th>Level</th></tr>` +
+    m.carbon_uk.slice().sort((a, b) => a.gco2_per_kwh - b.gco2_per_kwh).map(r => `<tr><td>${esc(r.region)}</td><td class="num">${fmt(r.gco2_per_kwh)}</td><td>${esc(cap(r.index || ""))}</td></tr>`).join("") + `</table>`;
+  $("#market-body").innerHTML = html;
+  const st = m.settings || {};
+  if (!$("#feeds-form").dataset.ready) {
+    const keys = [{id: "", label: "No key"}, ...S.credentials.map(k => ({id: k.id, label: k.name}))];
+    $("#feeds-form").innerHTML = `
+    <div class="panel"><div class="lbl"><b>Live sources</b><span>Public data, fetched by the gateway on a timer. Nothing about your traffic is sent.</span></div><div>
+      <label class="check"><input type="checkbox" id="fd-on" ${st.enabled ? "checked" : ""}><div><b>Fetch live data</b><span>OpenRouter model statistics, Shadeform GPU prices, and UK grid carbon intensity.</span></div></label>
+      <label class="f" for="fd-models">Models to track on OpenRouter, one per line</label>
+      <textarea id="fd-models" rows="3" style="width:100%;padding:9px 11px;border:1px solid var(--contour);border-radius:var(--r);background:var(--field);color:var(--ink);font:inherit">${esc((st.openrouter_models || ["meta-llama/llama-3.1-8b-instruct"]).join("\n"))}</textarea>
+      <div class="row">
+        <div><label class="f" for="fd-or">OpenRouter key (for latency figures)</label><select id="fd-or">${keys.map(k => `<option value="${esc(k.id)}" ${k.id === (st.openrouter_credential || "") ? "selected" : ""}>${esc(k.label)}</option>`).join("")}</select></div>
+        <div><label class="f" for="fd-sf">Shadeform key (optional)</label><select id="fd-sf">${keys.map(k => `<option value="${esc(k.id)}" ${k.id === (st.shadeform_credential || "") ? "selected" : ""}>${esc(k.label)}</option>`).join("")}</select></div>
+      </div>
+      <label class="check"><input type="checkbox" id="fd-carbon" ${st.carbon !== false ? "checked" : ""}><div><b>UK grid carbon intensity</b><span>National Energy System Operator data, CC BY 4.0.</span></div></label>
+    </div></div>
+    <div class="savebar" style="position:static"><button type="submit" class="btn primary">Save and fetch</button><span class="error" id="fd-error" role="alert"></span></div>`;
+    $("#feeds-form").dataset.ready = "1";
+    $("#feeds-form").onsubmit = async e => {
+      e.preventDefault(); $("#fd-error").textContent = "";
+      try {
+        S.market = await api("PUT", "/humboldt/feeds", {enabled: $("#fd-on").checked, openrouter_models: $("#fd-models").value.split("\n"),
+          openrouter_credential: $("#fd-or").value || null, shadeform_credential: $("#fd-sf").value || null, carbon: $("#fd-carbon").checked});
+        toast("Sources saved"); renderMarket();
+      } catch (x) { $("#fd-error").textContent = x.message; }
+    };
+  }
+}
+
+// ------------------------------------------------------------------ trust
+async function renderTrust() {
+  let t;
+  try { t = await api("GET", "/humboldt/trust"); } catch (e) { return; }
+  const rows = [
+    ["Prompt and response content stored", t.prompt_content_stored ? "Yes" : "No. Forwarded to your servers only."],
+    ["What is kept", `${fmt(t.stored.prefix_hashes)} prefix hashes, ${fmt(t.stored.decision_log_entries)} routing decisions, ${fmt(t.stored.timing_samples)} timings`],
+    ["How long", t.retention],
+    ["Outbound connections", t.outbound_connections.join("; ")],
+    ["Data residency rules", typeof t.data_residency === "string" ? t.data_residency : Object.entries(t.data_residency).map(([r, s]) => `Callers from ${cap(r)} may use ${s.map(cap).join(" and ")} only`).join("; ")],
+    ["API keys", `${t.api_keys.count} saved, in a separate file${t.api_keys.file_mode ? ` (permissions ${t.api_keys.file_mode})` : ""}, never in the config file`],
+    ["Admin sign-in", `${t.admin_account.password_hash}${t.admin_account.file_mode ? `, file permissions ${t.admin_account.file_mode}` : ""}`],
+    ["Sessions", t.sessions],
+    ["Inference endpoint", t.inference_endpoint_auth],
+  ];
+  $("#trust").innerHTML = `<table class="prose" style="margin-top:12px">${rows.map(([k, v]) => `<tr><td style="width:240px"><b>${esc(k)}</b></td><td>${esc(v)}</td></tr>`).join("")}</table>`;
 }
 
 // ------------------------------------------------------------------ settings
@@ -1078,12 +1270,13 @@ function renderDecisions() {
 }
 
 // ------------------------------------------------------------------ shell
-const VIEWS = ["fleet", "connectors", "routing", "decisions", "settings"];
+const VIEWS = ["fleet", "connectors", "routing", "decisions", "pilot", "market", "settings"];
 function show(view) {
   S.view = view;
   for (const v of VIEWS) $("#view-" + v).hidden = v !== view;
   document.querySelectorAll(".nav button").forEach(b => b.dataset.view === view ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   if (view === "routing") renderRouting();
+  if (view === "pilot") renderPilotForms();
   draw();
   try { history.replaceState(null, "", "#" + view); } catch (e) { /* sandboxed */ }
 }
@@ -1091,7 +1284,9 @@ function draw() {
   if (S.view === "fleet") { renderMap(); renderFigures(); renderServers(); }
   if (S.view === "connectors") renderConnectors();
   if (S.view === "decisions") renderDecisions();
-  if (S.view === "settings") renderSettings();
+  if (S.view === "settings") { renderSettings(); renderTrust(); }
+  if (S.view === "pilot") renderPilotStatus();
+  if (S.view === "market") renderMarket();
   versus.kick();
 }
 async function refresh() {
@@ -1101,6 +1296,10 @@ async function refresh() {
       api("GET", "/humboldt/stats"), api("GET", "/humboldt/decisions?n=300"), api("GET", "/humboldt/credentials")]);
     if (S.live) for (const c of connectors) { const b = (stats.backends || []).find(x => x.name === c.name); if (b) Object.assign(c, {healthy: b.healthy, inflight: b.inflight}); }
     Object.assign(S, {connectors, routing, stats, decisions, credentials});
+    S.tick = (S.tick || 0) + 1;
+    S.rollout = await api("GET", "/humboldt/rollout");
+    if (S.view === "pilot" || S.tick % 5 === 1) S.pilot = await api("GET", "/humboldt/pilot");
+    if (S.view === "market" || !S.market) S.market = await api("GET", "/humboldt/market");
     draw();
   } catch (e) { if (S.live) toast(e.message); }
 }

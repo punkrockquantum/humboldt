@@ -120,3 +120,14 @@ def test_routing_with_memory_tiers_configured():
     finally:
         for s in servers:
             s.should_exit = True
+
+
+def test_shadow_mode_routes_the_current_way_and_records_humboldt(stack):
+    r = httpx.put(stack + "/humboldt/rollout", headers=ADMIN, json={"mode": "shadow", "control_policy": "round_robin"})
+    assert r.status_code == 200
+    for i in range(8):
+        _chat(stack, [{"role": "system", "content": "s" * 3000}, {"role": "user", "content": f"shadow {i} " * 40}], f"sh{i % 2}")
+    ro = httpx.get(stack + "/humboldt/rollout", headers=ADMIN).json()
+    assert ro["shadow"]["requests"] >= 8
+    assert ro["arms"]["round_robin"]["requests"] >= 8          # all real traffic went the current way
+    httpx.put(stack + "/humboldt/rollout", headers=ADMIN, json={"mode": "full"})

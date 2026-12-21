@@ -1,6 +1,7 @@
 """Download the public traces used by the evaluation into data/ (about 2.3 GB streamed, ~10 MB kept).
 
-    python scripts/fetch_traces.py
+    python scripts/fetch_traces.py          # GitHub-hosted traces
+    python scripts/fetch_traces.py --hf     # also Hugging Face datasets (FreeInference agents, LMCache agentic)
 
   Mooncake FAST'25 traces (Moonshot AI's Kimi), Apache 2.0
   GitHub Copilot coding-agent traces, 1 June 2026, Azure Public Dataset, CC-BY 4.0 (peak hour kept)
@@ -76,9 +77,32 @@ def azure(kind):
     print("azure", kind, len(bins), "five-minute bins")
 
 
+def hugging_face(week="week_2026_06_07", days=1):
+    """FreeInference agent trace (CC BY 4.0) and LMCache agentic traces (CC BY 4.0) from Hugging Face.
+
+    Needs: pip install huggingface_hub zstandard pyarrow"""
+    from huggingface_hub import hf_hub_download, list_repo_files
+    repo = "harvardMadsys/freeinference_agentic_trace"
+    files = sorted(f for f in list_repo_files(repo, repo_type="dataset")
+                   if f.startswith(f"release/{week}/traces/") and f.endswith(".jsonl.zst"))[:days]
+    dest = DATA / "freeinference"
+    dest.mkdir(exist_ok=True)
+    for f in files:
+        path = hf_hub_download(repo, f, repo_type="dataset", local_dir=dest)
+        print("freeinference", f, Path(path).stat().st_size // 1_000_000, "MB")
+    lm = "sammshen/lmcache-agentic-traces"
+    for f in list_repo_files(lm, repo_type="dataset"):
+        if f.endswith((".parquet", ".jsonl", ".json")) and "swe" in f.lower():
+            hf_hub_download(lm, f, repo_type="dataset", local_dir=DATA / "lmcache_agentic")
+            print("lmcache agentic", f)
+            break
+
+
 if __name__ == "__main__":
     DATA.mkdir(exist_ok=True)
     mooncake()
     azure("conv")
     azure("code")
     copilot()
+    if "--hf" in sys.argv:
+        hugging_face()

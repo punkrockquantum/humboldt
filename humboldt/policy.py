@@ -43,6 +43,7 @@ class BackendState:
     avg_service_s: float = 2.0           # EWMA of slot time per request
     kv_usage: Optional[float] = None     # share of GPU KV memory in use (vLLM gpu_cache_usage_perc)
     pending_prefill: Optional[float] = None   # prompt tokens queued ahead on this GPU, if known
+    external_ttft_s: Optional[float] = None   # live median TTFT published for an API provider (OpenRouter)
 
     def observe_service(self, seconds: float, alpha: float = 0.1) -> None:
         self.avg_service_s = (1 - alpha) * self.avg_service_s + alpha * seconds
@@ -200,6 +201,9 @@ class Humboldt(Policy):
         return shared >= 0.5 * len(extra)
 
     def estimate(self, req: RouteRequest, b: BackendState, view: ClusterView) -> tuple[float, int]:
+        if b.external_ttft_s is not None:
+            # a managed API: use its live published time to first token rather than a GPU model
+            return view.rtt_s(req.client_region, b.site) + b.external_ttft_s, 0
         if b.pending_prefill is not None:
             # engine reports the prompt work queued ahead; admission waits add the old estimate
             queue_s = b.pending_prefill / b.prefill_tps

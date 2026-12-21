@@ -137,3 +137,89 @@ def copilot(path: Path | None = None, shares: dict | None = None, max_prompt: in
 def azure_daily_curve(kind: str = "conv") -> dict:
     """Requests per 5 minutes over the week, from the Azure 2024 trace (pre-aggregated by fetch_traces)."""
     return json.loads((DATA / f"azure_{kind}_5min.json").read_text())
+
+
+# ----------------------------------------------------------------- Hugging Face datasets
+# harvardMadsys/freeinference_agentic_trace (CC BY 4.0, 2026): real agent sessions through the
+# FreeInference gateway, with each request's start/end, measured time to first token, prompt /
+# completion / cached tokens, and chained 16-token block ids for exact prefix replay.
+# Raw files: release/<week>/traces/<day>.jsonl.zst, one session per line, requests nested,
+# subagents nested under their tool call.
+FI_BLOCK = 16
+
+
+def _fi_sessions(obj: dict, out: list) -> None:
+    out.append(obj)
+    for req in obj.get("requests") or []:
+        for tc in req.get("tool_calls") or []:
+            sub = tc.get("subagent")
+            if isinstance(sub, dict) and sub.get("requests"):
+                _fi_sessions(sub, out)
+
+
+def freeinference(paths, shares: dict | None = None, max_sessions: int | None = None,
+                  speed: float = 1.0) -> tuple[list[Session], dict]:
+    """Convert FreeInference agent sessions; returns (sessions, production stats).
+
+    Each request's prompt is rebuilt from its block ids, so prefixes match across requests and
+    sessions exactly as recorded. Production stats (measured TTFT, provider-reported cached
+    tokens) are returned for comparison with simulated results."""
+    import io
+    shares = shares or {"london": 0.40, "frankfurt": 0.25, "virginia": 0.35}
+    raw = []
+    for p in ([paths] if isinstance(paths, (str, Path)) else paths):
+        p = Path(p)
+        if p.suffix == ".zst":
+            import zstandard
+            stream = io.TextIOWrapper(zstandard.ZstdDecompressor().stream_reader(p.open("rb")), encoding="utf-8")
+        else:
+            stream = p.open()
+        for line in stream:
+            if line.strip():
+                _fi_sessions(json.loads(line), raw)
+            if max_sessions and len(raw) >= max_sessions:
+                break
+    t_min = min((s.get("start_ms") or 0) for s in raw) if raw else 0
+    sessions, ttft, prompt, cached = [], [], 0, 0
+    for i, s in enumerate(raw):
+        reqs = sorted([r for r in s.get("requests") or [] if (r.get("provider_tokens") or {}).get("prompt")],
+                      key=lambda r: r.get("start_ms") or 0)
+        if not reqs:
+            continue
+        sid = f"fi{s.get('session_id', i)}"
+        sess = Session(sid, "freeinference", assign_region(sid, shares), ((reqs[0]["start_ms"] - t_min) / 1000) / speed)
+        for k, r in enumerate(reqs):
+            tok = r["provider_tokens"]
+            blocks = r.get("block_ids") or []
+            segs = [(f"fi-{b}", FI_BLOCK) for b in blocks]
+            rest = tok["prompt"] - FI_BLOCK * len(blocks)
+            if rest > 0:
+                segs.append((f"{sid}-t{k}", rest))
+            nxt = reqs[k + 1]["start_ms"] if k + 1 < len(reqs) else r.get("end_ms") or r["start_ms"]
+            gap = max(0.0, (nxt - (r.get("end_ms") or r["start_ms"])) / 1000) / speed
+            turn = Turn(segs, max(1, tok.get("completion") or 1), (f"{sid}-r{k}", 0), gap)
+            turn.keep_tokens = 0          # the block ids describe the whole prompt
+            sess.turns.append(turn)
+            if r.get("ttft_ms") is not None:
+                ttft.append(r["ttft_ms"] / 1000)
+            prompt += tok["prompt"]
+            cached += tok.get("cached") or 0
+        sessions.append(sess)
+    from .sim import pct
+    stats = {"sessions": len(sessions), "requests": sum(len(s.turns) for s in sessions),
+             "production_cached_share": cached / prompt if prompt else None,
+             "production_ttft_p50_s": pct(ttft, 50) if ttft else None,
+             "production_ttft_p99_s": pct(ttft, 99) if ttft else None}
+    return sorted(sessions, key=lambda x: x.start_s), stats
+
+
+# sammshen/lmcache-agentic-traces (CC BY 4.0): agent runs on SWE-bench Verified, GAIA and WildClaw
+# with the full cumulative message list of every call. Real text, so a real GPU benchmark can
+# replay exact prompts. Fields: session_id, model, input (OpenAI messages), pre_gap (s), output_length.
+def lmcache_agentic(rows) -> list[dict]:
+    """Group rows into sessions for bench.live: [{session_id, calls: [{messages, output_length, pre_gap}]}]."""
+    by = {}
+    for r in rows:
+        by.setdefault(r["session_id"], []).append({"messages": r["input"], "output_length": int(r["output_length"]),
+                                                   "pre_gap": float(r.get("pre_gap") or 0.0)})
+    return [{"session_id": k, "calls": v} for k, v in by.items()]

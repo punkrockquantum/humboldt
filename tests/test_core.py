@@ -146,3 +146,47 @@ def test_block_stream_shares_exact_prefixes():
     c = a.copy().extend([("r", 5)])
     assert c.keys[:2] == a.keys and len(c.keys) == 3
     assert a.truncated(6).keys == BlockStream(4).extend([("sys", 6)]).keys
+
+
+def _arm(ttfts, errors=0):
+    from humboldt.stats import ArmStats
+    a = ArmStats()
+    for t in ttfts:
+        a.add(t, t, 0.5, 1000, None)
+    a.errors = errors
+    return a
+
+
+def test_rollout_modes_and_safety_switch():
+    from humboldt.config import GatewayConfig
+    from humboldt import rollout as RO
+    cfg = GatewayConfig(backends=[], rollout={"mode": "shadow", "control_policy": "geo_round_robin"})
+    assert RO.arm(cfg, "s1") == ("geo_round_robin", True)
+    cfg.rollout["mode"], cfg.rollout["canary_pct"] = "canary", 5
+    share = sum(RO.arm(cfg, f"s{i}")[0] == "humboldt" for i in range(2000)) / 2000
+    assert 0.03 < share < 0.07
+    import random
+    rng = random.Random(0)
+    good = _arm([rng.uniform(0.2, 1.0) for _ in range(300)])
+    slow = _arm([rng.uniform(0.6, 3.0) for _ in range(300)])
+    assert RO.check_guardrail(cfg, {"humboldt": good, "geo_round_robin": slow}) is None
+    reason = RO.check_guardrail(cfg, {"humboldt": slow, "geo_round_robin": good})
+    assert reason and "worse" in reason
+    RO.trip(cfg, reason)
+    assert cfg.rollout["mode"] == "stopped" and RO.arm(cfg, "s1") == ("geo_round_robin", False)
+
+
+def test_pilot_verdict():
+    from humboldt.config import GatewayConfig
+    from humboldt import rollout as RO
+    import random
+    rng = random.Random(1)
+    cfg = GatewayConfig(backends=[], rollout={"mode": "split", "control_policy": "geo_round_robin"},
+                        pilot={"metric": "ttft_p95", "target_improvement_pct": 20, "min_requests": 500})
+    control = _arm([rng.uniform(0.2, 2.0) for _ in range(3000)])
+    assert RO.pilot_verdict(cfg, {"humboldt": _arm([0.1] * 100), "geo_round_robin": control})["status"] == "collecting"
+    better = _arm([rng.uniform(0.1, 1.2) for _ in range(3000)])
+    v = RO.pilot_verdict(cfg, {"humboldt": better, "geo_round_robin": control})
+    assert v["status"] == "met" and v["ci95"][1] < 0
+    same = _arm([rng.uniform(0.2, 2.0) for _ in range(3000)])
+    assert RO.pilot_verdict(cfg, {"humboldt": same, "geo_round_robin": control})["status"] == "not met"

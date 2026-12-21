@@ -28,10 +28,11 @@ Capacity: 8 GPUs carry 40% (typical), 60% (llm-d) and at least 70% (Humboldt) of
 ## Quick start
 
 ```bash
-pip install -e ".[dev]"
+pip install -e ".[dev]"            # add ,hf for the Hugging Face trace loaders
 
 # 1. Evidence on real traces (downloads ~2 GB once, keeps ~10 MB)
 python scripts/fetch_traces.py
+python scripts/fetch_traces.py --hf  # optional: FreeInference and LMCache agent traces from Hugging Face
 python scripts/calibrate_engine.py   # GPU model against NVIDIA's published numbers
 python -m bench.real_eval            # -> results/real_eval.json
 
@@ -51,7 +52,9 @@ The gateway serves a web console at `/ui`:
 - **Connectors:** add an inference endpoint (your own vLLM or SGLang server, a Hyperstack or Shadeform machine, or a provider API such as Together, Fireworks or Groq). Test the connection to list the models it serves, then pick the GPU, model and site from dropdowns. Routing figures are estimated from the GPU and model, and you can edit them.
 - **Routing:** choose the policy, latency target, spread versus stickiness, default region, pilot split and network distances.
 - **Decisions:** the latest routing decisions and the reason for each.
-- **Settings:** API keys, and your password.
+- **Pilot:** rollout (shadow, canary, split, full), the safety switch, the agreed success criteria, a live verdict with its 95% range, and a printable pilot report.
+- **Market:** live public data: API provider speed and price (OpenRouter), the cheapest available GPU of each type across clouds (Shadeform), and UK grid carbon intensity. Provider speeds feed straight into routing for API connectors.
+- **Settings:** API keys, your password, and a live trust summary: what the gateway stores, where data goes and how it is protected.
 
 **First sign-in.** On first start the gateway prints a one-time setup code in its log:
 
@@ -85,13 +88,35 @@ Point clients at `http://gateway:8000/v1`. Optional request headers:
 | `X-Client-Region` | where the caller is (otherwise `default_region`) |
 | `X-Humboldt-Policy` | force a policy for benchmarking (needs `allow_policy_override: true`) |
 
-Open endpoints: `/v1/chat/completions` (streaming and non-streaming), `/v1/models`, `/healthz`. Signed-in endpoints: `/humboldt/stats`, `/humboldt/decisions`, `/humboldt/connectors`, `/humboldt/routing`, `/humboldt/credentials`, `/humboldt/reset`.
+Open endpoints: `/v1/chat/completions` (streaming and non-streaming), `/v1/models`, `/healthz`. Signed-in endpoints: `/humboldt/stats`, `/humboldt/decisions`, `/humboldt/connectors`, `/humboldt/routing`, `/humboldt/credentials`, `/humboldt/rollout`, `/humboldt/pilot`, `/humboldt/pilot/report`, `/humboldt/market`, `/humboldt/feeds`, `/humboldt/trust`, `/humboldt/reset`.
 
 Docker: `docker compose -f deploy/docker-compose.yml up --build`.
 
 ## Pilot mode: no improvement, no fee
 
-Set `ab_test.enabled: true`. Conversations are split by session between Humboldt and a control policy, so no conversation flips between arms. `/humboldt/stats` reports both arms and the change in p95 TTFT with a bootstrap 95% confidence interval. The gain is measured against a control group running at the same time, not against a historical baseline.
+What a customer needs before routing production traffic through something new, built in:
+
+1. **Real numbers on real GPUs.** `deploy/gpu_benchmark/` starts vLLM on rented GPUs, replays the same real traces through every policy, and compares the results with the simulator (`bench/compare_gpu_vs_sim.py`).
+2. **A safe way in.** Set the rollout on the Pilot page or under `rollout:` in the config:
+   - `shadow`: traffic is routed the current way, and Humboldt records what it would have done;
+   - `canary`: a small share of conversations goes through Humboldt;
+   - `split`: the agreed measurement share;
+   - `full`.
+   Conversations are split by session, so none flips between sides. The safety switch hands everything back to the current setup if Humboldt's p95 is worse than allowed or its error rate is too high. **Stop now** does the same by hand, and failed requests are retried on another allowed server.
+3. **Success agreed up front.** On the Pilot page, or under `pilot:`, set:
+   - the measure (median, p95 or p99 time to first token);
+   - the improvement needed;
+   - the minimum requests;
+   - the dates;
+   - the fee and the conversion terms.
+   The gateway compares Humboldt against the control group running at the same time, gives a verdict (met, not met, undecided) with a bootstrap 95% range, and prints a report at `/humboldt/pilot/report`. [`docs/PILOT_AGREEMENT.md`](docs/PILOT_AGREEMENT.md) is the matching contract schedule.
+4. **A trust pack.** [`docs/TRUST.md`](docs/TRUST.md) covers data flow, what is and is not stored, residency, access control and the known gaps. `/humboldt/trust` and Settings show the same facts, read live from the gateway.
+
+The older `ab_test` setting still works when no `rollout` is set.
+
+## Live data
+
+[`docs/DATA_SOURCES.md`](docs/DATA_SOURCES.md) lists every real dataset and live feed Humboldt uses, and the ones held back and why.
 
 ## Layout
 
@@ -108,7 +133,10 @@ humboldt/catalog.py    GPUs, models, providers, and first estimates of routing f
 humboldt/showcase.py   the console's opening replay (real Copilot traffic, calibrated GPUs)
 humboldt/engine.py     step-level GPU model, calibrated to NVIDIA's published H100 numbers
 humboldt/fleetsim.py   fleet simulator on that GPU model, with residency rules and memory tiers
-humboldt/traces.py     Copilot, Mooncake and Azure traces converted to replayable traffic
+humboldt/traces.py     Copilot, Mooncake, Azure, FreeInference and LMCache traces converted to replayable traffic
+humboldt/rollout.py    shadow, canary, split and full rollout; safety switch; pilot verdict
+humboldt/pilot_report.py  printable pilot report
+humboldt/feeds.py      live public data: OpenRouter provider stats, Shadeform GPU prices, UK grid carbon
 humboldt/kvtiers.py    KV tiers beyond GPU memory (CPU, site store, chunk reuse) and their cost
 humboldt/ui/           the console (built from ui_src/ by scripts/build_ui.py)
 bench/run_sim.py       simulation benchmark: workloads, capacity sweep, spillover

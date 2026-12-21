@@ -163,3 +163,21 @@ def test_data_residency_rules(env):
     assert {b.site for b in view.healthy("own", "frankfurt")} == {"london"}
     assert {b.site for b in view.healthy("own", "virginia")} == {"london", "virginia"}   # no rule: anywhere
     assert load_config(cfg_path).data_residency == {"frankfurt": ["london"], "london": ["london"]}
+
+
+def test_rollout_pilot_trust_endpoints(env):
+    client, auth, cfg_path = env
+    setup(client, auth)
+    r = client.put("/humboldt/rollout", json={"mode": "shadow", "control_policy": "geo_round_robin"}, headers=C).json()
+    assert r["mode"] == "shadow" and r["shadow"]["requests"] == 0
+    assert client.put("/humboldt/rollout", json={"mode": "sideways"}, headers=C).status_code == 400
+    stopped = client.post("/humboldt/rollout/stop", headers=C).json()
+    assert stopped["mode"] == "stopped" and "by hand" in stopped["stopped"]["reason"]
+    p = client.put("/humboldt/pilot", headers=C, json={"customer": "Example Cloud", "metric": "ttft_p99", "target_improvement_pct": 25,
+                                                      "min_requests": 1000, "pilot_fee": "$50,000", "conversion": "Annual licence"}).json()
+    assert p["plan"]["metric"] == "ttft_p99" and p["verdict"]["status"] == "collecting"
+    page = client.get("/humboldt/pilot/report")
+    assert page.status_code == 200 and "Example Cloud" in page.text and "Agreed before the pilot started" in page.text
+    t = client.get("/humboldt/trust").json()
+    assert t["prompt_content_stored"] is False and t["api_keys"]["in_config_file"] is False
+    assert load_config(cfg_path).pilot["customer"] == "Example Cloud"
