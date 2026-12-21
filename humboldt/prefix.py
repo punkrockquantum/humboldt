@@ -77,6 +77,13 @@ class LRUBlockCache:
     def clear(self) -> None:
         self._d.clear()
 
+    def resize(self, capacity_blocks: int) -> None:
+        """Change capacity, evicting the least recently used blocks if needed."""
+        self.capacity = max(1, int(capacity_blocks))
+        d = self._d
+        while len(d) > self.capacity:
+            d.popitem(last=False)
+
     def __len__(self) -> int:
         return len(self._d)
 

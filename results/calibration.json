@@ -1,0 +1,78 @@
+{
+ "fitted_fp8": {
+  "base_ms": 2.4,
+  "per_seq_ms": 0.004,
+  "kv_ms_per_1k": 0.016,
+  "prefill_ms_per_token": 0.014,
+  "chunk_tokens": 2048,
+  "max_seqs": 256,
+  "kv_tokens": 900000
+ },
+ "mean_abs_error_pct": 9.0,
+ "points": [
+  {
+   "isl": 128,
+   "osl": 128,
+   "published": 28836.77,
+   "model": 29136,
+   "error_pct": 1.0
+  },
+  {
+   "isl": 128,
+   "osl": 2048,
+   "published": 21109.38,
+   "model": 19291,
+   "error_pct": -8.6
+  },
+  {
+   "isl": 128,
+   "osl": 4096,
+   "published": 13593.65,
+   "model": 11885,
+   "error_pct": -12.6
+  },
+  {
+   "isl": 500,
+   "osl": 2000,
+   "published": 16500.69,
+   "model": 16634,
+   "error_pct": 0.8
+  },
+  {
+   "isl": 1000,
+   "osl": 1000,
+   "published": 15244.78,
+   "model": 15688,
+   "error_pct": 2.9
+  },
+  {
+   "isl": 2048,
+   "osl": 128,
+   "published": 3556.73,
+   "model": 3131,
+   "error_pct": -12.0
+  },
+  {
+   "isl": 2048,
+   "osl": 2048,
+   "published": 9488.42,
+   "model": 10139,
+   "error_pct": 6.9
+  },
+  {
+   "isl": 5000,
+   "osl": 500,
+   "published": 3559.36,
+   "model": 3865,
+   "error_pct": 8.6
+  },
+  {
+   "isl": 20000,
+   "osl": 2000,
+   "published": 1401.31,
+   "model": 1767,
+   "error_pct": 26.1
+  }
+ ],
+ "source": "NVIDIA TensorRT-LLM performance overview, H100 80GB HBM3, Llama 3.1 8B FP8 TP1"
+}

@@ -1,0 +1,43 @@
+{
+ "cpu_count": 2,
+ "prompt_tokens": 6000,
+ "backends": 8,
+ "results": [
+  {
+   "target_rps": 100.0,
+   "achieved_rps": 89.7,
+   "errors": 0,
+   "router_overhead_p50_ms": 0.5,
+   "router_overhead_p99_ms": 1.78,
+   "client_latency_p50_ms": 10.6,
+   "client_latency_p99_ms": 18.3
+  },
+  {
+   "target_rps": 250.0,
+   "achieved_rps": 213.5,
+   "errors": 0,
+   "router_overhead_p50_ms": 0.46,
+   "router_overhead_p99_ms": 1.78,
+   "client_latency_p50_ms": 12.4,
+   "client_latency_p99_ms": 30.1
+  },
+  {
+   "target_rps": 500.0,
+   "achieved_rps": 116.1,
+   "errors": 1,
+   "router_overhead_p50_ms": 0.46,
+   "router_overhead_p99_ms": 63.06,
+   "client_latency_p50_ms": 11904.2,
+   "client_latency_p99_ms": 17262.3
+  },
+  {
+   "target_rps": 800.0,
+   "achieved_rps": 117.7,
+   "errors": 5,
+   "router_overhead_p50_ms": 0.45,
+   "router_overhead_p99_ms": 1.55,
+   "client_latency_p50_ms": 8361.2,
+   "client_latency_p99_ms": 13791.6
+  }
+ ]
+}

@@ -1,3 +1,5 @@
+> **Superseded** by [EVIDENCE.md](EVIDENCE.md), which uses real traces, a GPU model calibrated to published measurements, and llm-d ported from source. Kept for history.
+
 # Humboldt combined with engine-side KV tiers
 
 `python -m bench.tiers_test` regenerates `results/tiers_test.json`. The cross-site figures are in `results/tiers_cross_site.json`.

@@ -116,6 +116,9 @@ p.lede{color:var(--ink-2);max-width:64ch;margin:0}
 .bench span{font-size:13px;color:var(--ink-2)}
 .bench-note{font-size:12.5px;color:var(--ink-3);margin-top:10px}
 .showvs{font-size:14px}
+.demo-pill{display:inline-block;vertical-align:middle;margin-left:12px;font-size:12px;font-weight:700;letter-spacing:0;
+  color:#120a02;background:var(--buoy);border-radius:999px;padding:3px 10px;text-shadow:none}
+.demo-note{border-left:3px solid var(--buoy);background:rgba(255,176,32,.08);padding:10px 14px;font-size:14px;color:var(--ink);margin:0 0 18px;max-width:80ch}
 @media (max-width:820px){.versus-grid,.bench{grid-template-columns:minmax(0,1fr)}.tally{grid-template-columns:1fr 1fr}#vs-clock{margin-left:0}.bench div{border-left:0;padding-left:0}.versus{padding:16px}}
 
 /* tables */
@@ -256,14 +259,14 @@ details.figs summary{cursor:pointer;font-size:14px;font-weight:600}
   <section id="view-fleet">
     <section class="versus" id="versus" aria-labelledby="versus-title">
       <div class="versus-head">
-        <div><h2 id="versus-title">A busy hour on 32 GPUs, routed two ways</h2>
-        <p>Every turn of a chat or agent loop resends the whole conversation. If it lands on a GPU that already holds that context, the GPU answers almost at once. If it doesn't, the GPU has to rebuild the context first, which uses GPU time and makes the caller wait. Both sides below get exactly the same traffic.</p>
-        <div class="legend-row"><span><i class="dot c"></i>Reused context</span><span><i class="dot m"></i>Rebuilt from scratch</span><span><i class="tile-key"></i>GPU tile: brighter is busier, magenta share is time spent rebuilding</span><span id="vs-clock"></span></div></div>
+        <div><h2 id="versus-title">Real agent traffic on 8 GPUs, routed two ways</h2>
+        <p>Every call in an agent session resends the whole conversation. If it lands on a GPU that already holds that context, the GPU answers almost at once. If it doesn't, the GPU has to rebuild the context first, which uses GPU time and makes the caller wait. This replays real sessions from the busiest hour of GitHub Copilot's published agent trace. Both sides get exactly the same traffic.</p>
+        <div class="legend-row"><span><i class="dot c"></i>Reused context</span><span><i class="dot m"></i>Rebuilt from scratch</span><span><i class="tile-key"></i>GPU tile: brighter is busier, magenta share is prompt being rebuilt</span><span id="vs-clock"></span></div></div>
         <button class="btn quiet" id="hide-vs" type="button">Hide</button>
       </div>
       <div class="versus-grid">
-        <figure class="vs old"><figcaption><b>Typical routing</b><span>Nearest site, then the least-loaded GPU. Prefix caching on every GPU.</span></figcaption>
-          <canvas id="vs-old" role="img" aria-label="Replay: typical routing spreads each conversation across many GPUs, so over half of every prompt is rebuilt and requests queue"></canvas>
+        <figure class="vs old"><figcaption><b>Typical routing</b><span>Nearest site, then the least-loaded GPU, with prefix caching on every GPU: how most fleets run today.</span></figcaption>
+          <canvas id="vs-old" role="img" aria-label="Replay: typical routing spreads each agent session across GPUs, so more of each prompt is rebuilt and requests queue"></canvas>
           <div class="tally" id="t-old"></div></figure>
         <figure class="vs new"><figcaption><b>Humboldt</b><span>Back to the GPU that holds the conversation, unless another is clearly faster.</span></figcaption>
           <canvas id="vs-new" role="img" aria-label="Replay: Humboldt returns each conversation to the GPU holding its context, so little is rebuilt and nothing queues"></canvas>
@@ -273,20 +276,21 @@ details.figs summary{cursor:pointer;font-size:14px;font-weight:600}
       <p class="bench-note" id="bench-note"></p>
     </section>
     <div class="head">
-      <div><h1>Fleet</h1><p class="lede">Where requests are going right now. Line weight shows each server's share of recent traffic from each caller region.</p></div>
+      <div><h1>Fleet<span class="demo-pill" data-demo hidden>Demo data</span></h1><p class="lede">Where requests are going right now. Line weight shows each server's share of recent traffic from each caller region.</p></div>
       <a href="#" class="showvs" id="show-vs" hidden>Show the routing comparison</a>
     </div>
+    <p class="demo-note" data-demo hidden>No gateway is connected, so the map, figures, pilot result and servers below are made-up demo data that show how the page behaves. Run the gateway and open this page from it to see real traffic.</p>
     <div class="map" id="map"></div>
     <div class="figures" id="figures"></div>
     <div class="pilot" id="pilot" hidden></div>
-    <h2>Servers</h2>
+    <h2>Servers<span class="demo-pill" data-demo hidden>Demo data</span></h2>
     <table id="servers"></table>
   </section>
 
   <!-- Connectors -->
   <section id="view-connectors" hidden>
     <div class="head">
-      <div><h1>Connectors</h1><p class="lede">Each connector is one inference endpoint the router can send requests to: your own GPU servers, or a provider's API for spillover.</p></div>
+      <div><h1>Connectors<span class="demo-pill" data-demo hidden>Demo data</span></h1><p class="lede">Each connector is one inference endpoint the router can send requests to: your own GPU servers, or a provider's API for spillover.</p></div>
       <button class="btn primary" id="add-connector">Add connector</button>
     </div>
     <table id="connectors"></table>
@@ -324,7 +328,7 @@ details.figs summary{cursor:pointer;font-size:14px;font-weight:600}
 
   <!-- Decisions -->
   <section id="view-decisions" hidden>
-    <div class="head"><div><h1>Decisions</h1><p class="lede">The most recent routing decisions and the reason for each. Prompt content is never stored.</p></div></div>
+    <div class="head"><div><h1>Decisions<span class="demo-pill" data-demo hidden>Demo data</span></h1><p class="lede">The most recent routing decisions and the reason for each. Prompt content is never stored.</p></div></div>
     <table id="decisions"></table>
   </section>
 </main>
@@ -623,9 +627,11 @@ const versus = (() => {
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const names = SHOW.meta.names, siteOf = n => n.slice(0, 3) === "lon" ? 0 : 1;
   const regionY = [62, 160, 258];
+  const perSite = SHOW.meta.sites.london, rowsPerSite = Math.ceil(perSite / 4), th = rowsPerSite > 2 ? 25 : 40;
+  const siteTop = [30, 30 + rowsPerSite * (th + 6) + 34];
   const tiles = names.map((n, i) => {
-    const s = siteOf(n), k = i - (s ? SHOW.meta.sites.london : 0), col = k % 4, row = Math.floor(k / 4);
-    return {x: 316 + col * 58, y: (s ? 186 : 30) + row * 31, w: 52, h: 25};
+    const s = siteOf(n), k = i - (s ? perSite : 0), col = k % 4, row = Math.floor(k / 4);
+    return {x: 316 + col * 58, y: siteTop[s] + row * (th + 6), w: 52, h: th};
   });
   const sides = [{key: "typical", c: null, ctx: null, flash: new Float32Array(names.length), tally: "#t-old"},
                  {key: "humboldt", c: null, ctx: null, flash: new Float32Array(names.length), tally: "#t-new"}];
@@ -664,8 +670,8 @@ const versus = (() => {
     });
     g.font = "12px 'Schibsted Grotesk', sans-serif"; g.fillStyle = "#6f6995";
     g.fillText("Callers", 10, 22);
-    g.fillText(`London, ${SHOW.meta.sites.london} GPUs`, 316, 18);
-    g.fillText(`Virginia, ${SHOW.meta.sites.virginia} GPUs`, 316, 174);
+    g.fillText(`London, ${SHOW.meta.sites.london} GPUs`, 316, siteTop[0] - 12);
+    g.fillText(`Virginia, ${SHOW.meta.sites.virginia} GPUs`, 316, siteTop[1] - 12);
     // tiles
     const util = d.util[sec], reb = d.rebuild[sec];
     for (let i = 0; i < tiles.length; i++) {
@@ -702,7 +708,7 @@ const versus = (() => {
 
   function tallies(sec) {
     for (const sd of sides) {
-      const x = sd.data.series[sec], hot = sd.key === "typical" ? (x.p95 > SHOW.meta.slo_s) : true;
+      const x = sd.data.series[sec], hot = sd.key === "typical" ? (x.p99 > SHOW.meta.slo_s) : true;
       $(sd.tally).innerHTML =
         `<div><b class="${hot ? "hot" : ""}">${x.p95 != null ? fmt(x.p95, 2) + " s" : "–"}</b>p95 first token, last 10 s</div>` +
         `<div><b class="${hot ? "hot" : ""}">${x.p99 != null ? fmt(x.p99, 2) + " s" : "–"}</b>p99 first token, last 10 s</div>` +
@@ -733,20 +739,22 @@ const versus = (() => {
   }
 
   function bench() {
-    const cap = SHOW.capacity_sessions_per_s, ratio = cap.humboldt / cap.typical, fewer = 1 - 1 / ratio;
-    const R = SHOW.robust, T = R ? R[SHOW.meta.baseline] : SHOW.typical.summary, Hh = R ? R.humboldt : SHOW.humboldt.summary;
-    const annual = 1000 * 2.5 * 8760 * fewer;
+    const E = SHOW.evaluation, M = SHOW.meta;
+    if (!E) { $("#bench").innerHTML = ""; $("#bench-note").textContent = "Run python -m bench.real_eval for the evaluation figures."; return; }
+    const ab = E.scenarios.agents_balanced, au = E.scenarios.agents_uneven, cap = E.capacity;
+    const c3 = r => cap[r]["max_load_p99_under_3.0s"];
+    const pc = (a, b) => fmt((1 - b / a) * 100);
+    const fewer = 1 - c3("llmd") / c3("humboldt");
     $("#bench").innerHTML =
-      `<div><b>+${fmt((ratio - 1) * 100)}%</b><span>more conversations on the same GPUs before requests start queueing (${fmt(cap.typical)} to ${fmt(cap.humboldt)} new conversations a second)</span></div>` +
-      `<div><b>${fmt(T.ttft_p99_s, 1)} s to ${fmt(Hh.ttft_p99_s, 1)} s</b><span>p99 time to first token at this load (p95 ${fmt(T.ttft_p95_s, 1)} s to ${fmt(Hh.ttft_p95_s, 1)} s), averaged over five traffic samples</span></div>` +
-      `<div><b>Up to $${fmt(annual / 1e6, 1)}M a year</b><span>of GPU capacity on a 1,000-GPU fleet at $2.50 per GPU-hour, if it runs at this load and mix (${fmt(fewer * 100)}% fewer GPUs for the same traffic)</span></div>`;
-    let note = `Replay of Humboldt's fleet simulation, not a measurement of your fleet. ${SHOW.meta.gpus} ${SHOW.meta.gpu} GPUs serving ${SHOW.meta.model} on ${SHOW.meta.engine}, ${SHOW.meta.rate_sessions_per_s} new conversations a second (${SHOW.meta.mix}). Typical routing here is nearest site, then the least-loaded GPU.`;
-    if (R && cap.cache_aware_local && SHOW.uneven_callers_p99) {
-      const C = R.cache_aware_local, U = SHOW.uneven_callers_p99;
-      note += ` Open-source cache-aware routers that work inside one site (llm-d and NVIDIA Dynamo style) close most of this gap: against them Humboldt's p99 is ${fmt(C.ttft_p99_s, 2)} s to ${fmt(Hh.ttft_p99_s, 2)} s, with ${fmt((cap.humboldt / cap.cache_aware_local - 1) * 100)}% more capacity because it can use the other site. The difference is largest when demand is uneven: with 70% of callers in London, p99 is ${fmt(U.cache_aware_local, 1)} s against ${fmt(U.humboldt, 1)} s.`;
-    }
-    note += " If servers also share cached context across a site (for example with LMCache), routing inside a site matters much less and Humboldt's gain comes from balancing across sites. Gains shrink on GPUs with much less room for cached context, and on one-off questions. A pilot measures the real figure on your own traffic.";
-    $("#bench-note").textContent = note;
+      `<div><b>${fmt(ab.typical.ttft_p99_s, 1)} s to ${fmt(ab.humboldt.ttft_p99_s, 1)} s</b><span>p99 time to first token on real Copilot agent traffic, against typical routing (${pc(ab.typical.ttft_p99_s, ab.humboldt.ttft_p99_s)}% lower). Level with llm-d (${fmt(ab.llmd.ttft_p99_s, 1)} s) when demand is even.</span></div>` +
+      `<div><b>${fmt(au.llmd.ttft_p99_s, 1)} s to ${fmt(au.humboldt.ttft_p99_s, 1)} s</b><span>p99 against llm-d when 70% of callers are in one region (typical routing: ${fmt(au.typical.ttft_p99_s, 1)} s). Humboldt moves ${fmt(au.humboldt.cross_site_share * 100)}% of requests to the other site.</span></div>` +
+      `<div><b>${fmt(c3("typical") * 100)}% / ${fmt(c3("llmd") * 100)}% / ${fmt(c3("humboldt") * 100)}%+</b><span>share of the Copilot peak hour 8 GPUs carry with p99 under 3 s: typical, llm-d, Humboldt. At least ${fmt(fewer * 100)}% fewer GPUs than llm-d for agent traffic like this.</span></div>`;
+    $("#bench-note").textContent =
+      `Simulation on real traces, not yet a measurement on real GPUs. Traffic: ${M.traffic}, plus Moonshot AI's Mooncake chat and tool traces in the evaluation. ` +
+      `GPUs: ${M.calibration}. Humboldt's settings were frozen before any real trace was replayed. llm-d is its default scheduler ported from source, one per site. ` +
+      `Where Humboldt does not help: on the Mooncake chat and tool traces, which share little context, it is level with typical routing (p99 ${fmt(E.scenarios.chat_balanced.humboldt.ttft_p99_s, 2)} s against ${fmt(E.scenarios.chat_balanced.typical.ttft_p99_s, 2)} s). ` +
+      `With an EU data-residency rule, EU callers cannot be moved to the US, and the gain against llm-d under lopsided demand falls to p99 ${fmt(E.scenarios.agents_uneven_eu_residency.llmd.ttft_p99_s, 1)} s against ${fmt(E.scenarios.agents_uneven_eu_residency.humboldt.ttft_p99_s, 1)} s. ` +
+      `Caller regions are assigned by stated shares because the traces do not record them. A pilot measures the real figure on your own traffic.`;
   }
   return {setup, kick};
 })();
@@ -997,6 +1005,11 @@ function renderRouting() {
   <div class="panel"><div class="lbl"><b>Shared cache per site</b><span>If servers in a site share a context store (for example LMCache's shared or peer-to-peer store), its size in tokens. 0 means none.</span></div><div>
     <input type="number" id="sitecache" min="0" step="1000000" value="${r.site_cache_tokens || 0}" style="max-width:260px" aria-label="Shared cache per site in tokens">
   </div></div>
+  <div class="panel"><div class="lbl"><b>Where callers' data may go</b><span>Untick a site to keep a region's requests out of it, for example to keep EU callers' data in the EU. Humboldt never routes outside these limits, even to fail over.</span></div><div style="overflow-x:auto">
+    <table class="dist"><tr><th>From</th>${siteList.map(s => `<th class="num">${esc(cap(s))}</th>`).join("")}</tr>
+    ${regions.map(reg => { const rule = (r.data_residency || {})[reg]; return `<tr><td>${esc(cap(reg))}</td>${siteList.map(s => `<td class="num"><input type="checkbox" data-res-reg="${esc(reg)}" data-res-site="${esc(s)}" ${!rule || rule.includes(s) ? "checked" : ""} aria-label="${esc(cap(reg))} callers may use ${esc(cap(s))}" style="accent-color:var(--current);width:16px;height:16px"></td>`).join("")}</tr>`; }).join("")}
+    </table>
+  </div></div>
   <div class="panel"><div class="lbl"><b>Network distance</b><span>Round trip in milliseconds from each caller region to each site.</span></div><div style="overflow-x:auto">
     <table class="dist"><tr><th>From</th>${siteList.map(s => `<th class="num">${esc(cap(s))}</th>`).join("")}</tr>
     ${regions.map(reg => `<tr><td>${esc(cap(reg))}</td>${siteList.map(s => `<td class="num"><input type="number" min="0" step="1" data-reg="${esc(reg)}" data-site="${esc(s)}" value="${dist(reg, s) ?? ""}" aria-label="${esc(cap(reg))} to ${esc(cap(s))} in ms"></td>`).join("")}</tr>`).join("")}
@@ -1011,7 +1024,9 @@ function renderRouting() {
   f.onsubmit = async e => {
     e.preventDefault();
     const body = {policy: f.querySelector("input[name=policy]:checked").value, ttft_slo_s: +$("#slo").value, load_weight: +$("#lw").value,
-      default_region: $("#defregion").value, site_cache_tokens: +$("#sitecache").value || 0, ab_test: {enabled: $("#ab-on").checked, treatment_pct: +$("#ab-pct").value, control_policy: $("#ab-ctl").value},
+      default_region: $("#defregion").value, site_cache_tokens: +$("#sitecache").value || 0,
+      data_residency: Object.fromEntries(regions.map(reg => [reg, siteList.filter(s => f.querySelector(`input[data-res-reg="${reg}"][data-res-site="${s}"]`).checked)])
+        .filter(([, allowed]) => allowed.length < siteList.length)), ab_test: {enabled: $("#ab-on").checked, treatment_pct: +$("#ab-pct").value, control_policy: $("#ab-ctl").value},
       rtt_ms: [...f.querySelectorAll("input[data-reg]")].filter(i => i.value !== "").map(i => ({region: i.dataset.reg, site: i.dataset.site, ms: +i.value}))};
     try { S.routing = await api("PUT", "/humboldt/routing", body); toast("Routing saved"); renderFigures(); }
     catch (err) { $("#r-error").textContent = err.message; }
@@ -1099,6 +1114,7 @@ function vsHidden(h) {
 async function start() {
   S.catalog = await api("GET", "/humboldt/catalog");
   $("#source").classList.toggle("demo", !S.live);
+  document.querySelectorAll("[data-demo]").forEach(el => el.hidden = S.live);
   $("#source").querySelector("span").textContent = S.live ? `Connected to ${location.host}` : "Demo data. No gateway reachable.";
   const who = $("#who");
   if (S.live) { who.hidden = false; who.innerHTML = `Signed in as <b>${esc(S.username)}</b><button id="signout">Sign out</button>`; $("#signout").onclick = signOut; }

@@ -59,6 +59,7 @@ class GatewayConfig:
     credentials: dict = field(default_factory=dict, repr=False)   # id -> {name, provider, key, added}
     site_cache_tokens: int = 0                      # KV store shared by each site's servers (0 = none)
     site_load_tps: float = 95_000.0                 # tokens/s loaded from it (~100 Gb/s for an 8B model)
+    data_residency: dict = field(default_factory=dict)   # {caller region: [sites its data may go to]}; empty = no limits
 
 
 def load_config(path: str | Path) -> GatewayConfig:

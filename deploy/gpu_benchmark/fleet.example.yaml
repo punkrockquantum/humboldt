@@ -1,0 +1,16 @@
+# Real GPU fleet for the benchmark. Replace addresses; keep one entry per vLLM server.
+policy: humboldt
+allow_policy_override: true
+admin_token_env: HUMBOLDT_ADMIN_TOKEN
+default_region: london
+block_tokens: 16                 # vLLM's KV block size
+scrape_interval_s: 0.5
+rtt_ms:                          # measured round trips from caller regions to each site
+  london:    {eu: 10, us: 80}
+  frankfurt: {eu: 15, us: 95}
+  virginia:  {eu: 80, us: 5}
+backends:
+  - {name: eu-1, url: "http://EU_HOST_1:8000", site: eu, provider: vllm, gpu: H100-80G, model: meta-llama/Llama-3.1-8B-Instruct, slots: 256, prefill_tps: 71000, cache_tokens: 900000}
+  - {name: eu-2, url: "http://EU_HOST_2:8000", site: eu, provider: vllm, gpu: H100-80G, model: meta-llama/Llama-3.1-8B-Instruct, slots: 256, prefill_tps: 71000, cache_tokens: 900000}
+  - {name: us-1, url: "http://US_HOST_1:8000", site: us, provider: vllm, gpu: H100-80G, model: meta-llama/Llama-3.1-8B-Instruct, slots: 256, prefill_tps: 71000, cache_tokens: 900000}
+  - {name: us-2, url: "http://US_HOST_2:8000", site: us, provider: vllm, gpu: H100-80G, model: meta-llama/Llama-3.1-8B-Instruct, slots: 256, prefill_tps: 71000, cache_tokens: 900000}

@@ -1,3 +1,5 @@
+> **Superseded** by [EVIDENCE.md](EVIDENCE.md), which uses real traces, a GPU model calibrated to published measurements, and llm-d ported from source. Kept for history.
+
 # Pressure test of the fleet-scale claims
 
 `python -m bench.pressure_test` regenerates `results/pressure_test.json`.

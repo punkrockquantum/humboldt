@@ -20,6 +20,7 @@ class Turn:
     output_tokens: int
     reply_segment: tuple        # (seg_id, tokens) the reply becomes in history
     think_s: float              # gap after the reply before the next turn
+    keep_tokens: int | None = None   # if set, history is cut to this many tokens first (context rewritten)
 
 
 @dataclass
@@ -136,6 +137,58 @@ def segment_blocks(segments: list, block_tokens: int, prev=0) -> list:
             prev = hash((prev, seg_id, i))
             keys.append(prev)
     return keys
+
+
+class BlockStream:
+    """Block keys over a prompt's whole token stream, as an engine computes them.
+
+    A block is cached only when full; its key depends on every token before it,
+    so equal keys mean an equal prefix. Short segments (a brief user message) share
+    blocks with their neighbours instead of being dropped. Appending is incremental;
+    rewriting history (keep fewer tokens) recomputes from the kept segments."""
+
+    __slots__ = ("bt", "segments", "keys", "pending", "fill", "tokens")
+
+    def __init__(self, block_tokens: int):
+        self.bt = block_tokens
+        self.segments: list = []
+        self.keys: list = []
+        self.pending: list = []      # (seg_id, start, end) pieces of the unfinished block
+        self.fill = 0
+        self.tokens = 0
+
+    def copy(self) -> "BlockStream":
+        b = BlockStream(self.bt)
+        b.segments, b.keys, b.pending = list(self.segments), list(self.keys), list(self.pending)
+        b.fill, b.tokens = self.fill, self.tokens
+        return b
+
+    def extend(self, segments) -> "BlockStream":
+        bt = self.bt
+        for seg_id, n in segments:
+            self.segments.append((seg_id, n))
+            self.tokens += n
+            pos = 0
+            while pos < n:
+                take = min(n - pos, bt - self.fill)
+                self.pending.append((seg_id, pos, pos + take))
+                self.fill += take
+                pos += take
+                if self.fill == bt:
+                    prev = self.keys[-1] if self.keys else 0
+                    self.keys.append(hash((prev, tuple(self.pending))))
+                    self.pending, self.fill = [], 0
+        return self
+
+    def truncated(self, keep_tokens: int) -> "BlockStream":
+        b = BlockStream(self.bt)
+        left = keep_tokens
+        for seg_id, n in self.segments:
+            if left <= 0:
+                break
+            b.extend([(seg_id, min(n, left))])
+            left -= n
+        return b
 
 
 def segment_chunks(segments: list, block_tokens: int) -> list:

@@ -29,10 +29,24 @@ async def run_session(client, gw, sess, policy, ts, out, model):
     await asyncio.sleep(sess.start_s * ts)
     messages = []
     for turn in sess.turns:
-        for seg_id, tokens in turn.new_segments:
-            role = "system" if seg_id.startswith("sys-") else "user"
-            messages.append({"role": role, "content": segment_text(seg_id, tokens)})
+        if turn.keep_tokens is not None:          # trace says the context was rewritten: cut it back
+            left, kept = turn.keep_tokens * 4, []
+            for m in messages:
+                if left <= 0:
+                    break
+                kept.append({**m, "content": m["content"][:left]})
+                left -= len(m["content"])
+            messages = kept
+        if len(turn.new_segments) > 1 and sess.kind in ("mooncake", "copilot"):
+            # trace blocks become one message; equal leading blocks give equal leading text
+            messages.append({"role": "user", "content": "".join(segment_text(sid, t) for sid, t in turn.new_segments)})
+        else:
+            for seg_id, tokens in turn.new_segments:
+                role = "system" if seg_id.startswith("sys-") else "user"
+                messages.append({"role": role, "content": segment_text(seg_id, tokens)})
         body = {"model": model, "messages": messages, "max_tokens": turn.output_tokens, "stream": True}
+        if sess.kind in ("mooncake", "copilot"):
+            body["ignore_eos"] = True             # vLLM: produce exactly the trace's output length
         headers = {"x-session-id": sess.sid, "x-client-region": sess.region}
         if policy != "gateway":   # "gateway" = use the gateway's own routing, including any A/B split
             headers["x-humboldt-policy"] = policy
@@ -98,6 +112,11 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--gateway", default="http://localhost:8000")
     ap.add_argument("--mix", default="mixed")
+    ap.add_argument("--trace", default=None,
+                    help="replay a real trace instead: copilot, or a Mooncake trace name such as conversation_trace")
+    ap.add_argument("--load", type=float, default=1.0,
+                    help="with --trace: share of Copilot sessions, or Mooncake speed-up factor")
+    ap.add_argument("--window", type=int, default=0, help="with --trace: which 15-minute window (0, 1, ...)")
     ap.add_argument("--rate", type=float, default=1.0)
     ap.add_argument("--duration", type=float, default=120)
     ap.add_argument("--time-scale", type=float, default=1.0)
@@ -107,7 +126,11 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=11)
     ap.add_argument("--out", default="results/live_results.json")
     a = ap.parse_args(argv)
-    sessions = generate(a.mix, a.rate, a.duration, seed=a.seed)
+    if a.trace:
+        from bench.real_eval import BALANCED, sessions as trace_sessions
+        sessions = [s for s in trace_sessions(a.trace, a.window, BALANCED, a.load) if s.start_s < a.duration]
+    else:
+        sessions = generate(a.mix, a.rate, a.duration, seed=a.seed)
     results = {}
     for p in a.policies.split(","):
         t = time.time()

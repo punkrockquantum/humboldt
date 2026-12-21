@@ -46,6 +46,7 @@ class Router:
         self.index = PrefixIndex({b.name: int(b.cache_tokens * cfg.index_capacity_factor) // cfg.block_tokens
                                   for b in cfg.backends})
         self.view = ClusterView(self.states, cfg.rtt_ms, self.index, self._build_tiers())
+        self.apply_residency()
         kw = {"ttft_slo_s": cfg.ttft_slo_s, "load_weight": cfg.load_weight}
         self.policies = {n: make_policy(n, **kw) for n in POLICIES}
         self.arms: dict[str, ArmStats] = {}
@@ -77,6 +78,9 @@ class Router:
         sites = {b.site for b in cfg.backends}
         return TieredCache({b.name: b.cache_tokens for b in cfg.backends}, specs, {b.name: b.site for b in cfg.backends},
                            {s: cfg.site_cache_tokens for s in sites}, cfg.block_tokens, cfg.index_capacity_factor)
+
+    def apply_residency(self) -> None:
+        self.view.allowed_sites = {r: set(s) for r, s in self.cfg.data_residency.items()} or None
 
     def record(self, name: str, hashes, chunks=()) -> None:
         self.index.record(name, hashes)
@@ -166,6 +170,10 @@ async def _scrape_loop(router: Router, client: httpx.AsyncClient):
                 m = _parse_prometheus(r.text) if r.status_code == 200 else {}
                 if "vllm:num_requests_waiting" in m:
                     st.reported_waiting = int(m["vllm:num_requests_waiting"])
+                for k in ("vllm:kv_cache_usage_perc", "vllm:gpu_cache_usage_perc"):   # name varies by vLLM version
+                    if k in m:
+                        st.kv_usage = float(m[k])
+                        break
                 st.healthy = True
             except httpx.HTTPError:
                 st.healthy = False
@@ -248,7 +256,11 @@ def create_app(cfg: GatewayConfig, auth: AuthStore | None = None) -> FastAPI:
         for _attempt in range(cfg.max_retries + 1):
             if len(tried) >= len(router.states):
                 break
-            d = policy.choose(req, router.view, exclude=tried)
+            try:
+                d = policy.choose(req, router.view, exclude=tried)
+            except (ValueError, ZeroDivisionError):   # no backend left that this caller may use
+                last_err = last_err or "no healthy backend in the sites this caller's data may go to"
+                break
             tried.add(d.backend)
             st = router.view.by_name[d.backend]
             b = router.backend_cfg[d.backend]
@@ -576,7 +588,8 @@ def _mount_console(app: FastAPI, router: Router):
                 "ab_test": {"enabled": cfg.ab_test.enabled, "treatment_pct": cfg.ab_test.treatment_pct,
                             "control_policy": cfg.ab_test.control_policy},
                 "regions": regions, "rtt_ms": [{"region": r, "site": s, "ms": v} for (r, s), v in cfg.rtt_ms.items()],
-                "site_cache_tokens": cfg.site_cache_tokens}
+                "site_cache_tokens": cfg.site_cache_tokens,
+                "data_residency": {r: sorted(s) for r, s in cfg.data_residency.items()}}
 
     @app.get("/humboldt/routing", dependencies=guard)
     async def get_routing():
@@ -605,6 +618,17 @@ def _mount_console(app: FastAPI, router: Router):
         if "rtt_ms" in body:
             for row in body["rtt_ms"]:
                 cfg.rtt_ms[(row["region"], row["site"])] = float(row["ms"])
+        if "data_residency" in body:
+            dr = body["data_residency"] or {}
+            sites = {b.site for b in cfg.backends}
+            for region, allowed in dr.items():
+                if not allowed:
+                    raise HTTPException(400, f"Callers in {region} need at least one site they may use.")
+                unknown = set(allowed) - sites
+                if unknown:
+                    raise HTTPException(400, f"Unknown site: {', '.join(sorted(unknown))}")
+            cfg.data_residency = {r: sorted(a) for r, a in dr.items()}
+            router.apply_residency()
         if "site_cache_tokens" in body:
             cfg.site_cache_tokens = max(0, int(body["site_cache_tokens"]))
             router.view.tiers = router._build_tiers()

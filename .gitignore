@@ -6,3 +6,4 @@ __pycache__/
 .env
 config/.*.secrets.json
 config/.*.auth.json
+data/

@@ -150,3 +150,16 @@ def test_memory_tier_settings_round_trip(env):
     assert router.view.tiers is not None and router.view.tiers.specs["lon-1"].blend
     cfg2 = load_config(cfg_path)
     assert cfg2.site_cache_tokens == 50_000_000 and next(b for b in cfg2.backends if b.name == "lon-1").cpu_cache_tokens == 1_500_000
+
+
+def test_data_residency_rules(env):
+    client, auth, cfg_path = env
+    setup(client, auth)
+    r = client.put("/humboldt/routing", json={"data_residency": {"frankfurt": ["london"], "london": ["london"]}}, headers=C)
+    assert r.status_code == 200 and r.json()["data_residency"]["frankfurt"] == ["london"]
+    assert client.put("/humboldt/routing", json={"data_residency": {"london": []}}, headers=C).status_code == 400
+    assert client.put("/humboldt/routing", json={"data_residency": {"london": ["mars"]}}, headers=C).status_code == 400
+    view = client.app.state.router.view
+    assert {b.site for b in view.healthy("own", "frankfurt")} == {"london"}
+    assert {b.site for b in view.healthy("own", "virginia")} == {"london", "virginia"}   # no rule: anywhere
+    assert load_config(cfg_path).data_residency == {"frankfurt": ["london"], "london": ["london"]}

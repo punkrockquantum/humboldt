@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import itertools
+import random
 from dataclasses import dataclass, field
 from typing import Optional, Sequence
 
@@ -40,6 +41,8 @@ class BackendState:
     inflight: int = 0                    # tracked by the router
     reported_waiting: Optional[int] = None   # from backend metrics, if scraped
     avg_service_s: float = 2.0           # EWMA of slot time per request
+    kv_usage: Optional[float] = None     # share of GPU KV memory in use (vLLM gpu_cache_usage_perc)
+    pending_prefill: Optional[float] = None   # prompt tokens queued ahead on this GPU, if known
 
     def observe_service(self, seconds: float, alpha: float = 0.1) -> None:
         self.avg_service_s = (1 - alpha) * self.avg_service_s + alpha * seconds
@@ -74,6 +77,7 @@ class ClusterView:
         self.rtt_ms = rtt_ms      # {(client_region, site): ms}
         self.index = index
         self.tiers = tiers        # optional humboldt.kvtiers.TieredCache: CPU and site-shared tiers
+        self.allowed_sites = None # optional {caller region: set of sites its data may go to}
 
     def rtt_s(self, region: str, site: str) -> float:
         if (region, site) in self.rtt_ms:
@@ -82,8 +86,11 @@ class ClusterView:
             return self.rtt_ms[(site, region)] / 1000.0
         return 0.0 if region == site else 0.1
 
-    def healthy(self, tier: Optional[str] = None) -> list[BackendState]:
-        return [b for b in self.backends if b.healthy and (tier is None or b.tier == tier)]
+    def healthy(self, tier: Optional[str] = None, region: Optional[str] = None) -> list[BackendState]:
+        """Healthy backends, limited to the sites a caller's data may go to when residency rules apply."""
+        allowed = self.allowed_sites.get(region) if (self.allowed_sites and region) else None
+        return [b for b in self.backends if b.healthy and (tier is None or b.tier == tier)
+                and (allowed is None or b.site in allowed)]
 
 
 class Policy:
@@ -100,8 +107,8 @@ class RoundRobin(Policy):
         self._rr = itertools.count()
 
     def choose(self, req, view, exclude=frozenset()):
-        pool = [b for b in view.healthy("own") if b.name not in exclude] or \
-               [b for b in view.healthy() if b.name not in exclude]
+        pool = [b for b in view.healthy("own", req.client_region) if b.name not in exclude] or \
+               [b for b in view.healthy(None, req.client_region) if b.name not in exclude]
         b = pool[next(self._rr) % len(pool)]
         return Decision(b.name, self.name, reason="rotate")
 
@@ -110,8 +117,8 @@ class LeastLoaded(Policy):
     name = "least_loaded"
 
     def choose(self, req, view, exclude=frozenset()):
-        pool = [b for b in view.healthy("own") if b.name not in exclude] or \
-               [b for b in view.healthy() if b.name not in exclude]
+        pool = [b for b in view.healthy("own", req.client_region) if b.name not in exclude] or \
+               [b for b in view.healthy(None, req.client_region) if b.name not in exclude]
         b = min(pool, key=lambda b: (b.inflight / b.slots, b.name))
         return Decision(b.name, self.name, reason="fewest in-flight")
 
@@ -123,8 +130,8 @@ class GeoRoundRobin(Policy):
         self._rr = itertools.count()
 
     def choose(self, req, view, exclude=frozenset()):
-        pool = [b for b in view.healthy("own") if b.name not in exclude] or \
-               [b for b in view.healthy() if b.name not in exclude]
+        pool = [b for b in view.healthy("own", req.client_region) if b.name not in exclude] or \
+               [b for b in view.healthy(None, req.client_region) if b.name not in exclude]
         nearest = min(view.rtt_s(req.client_region, b.site) for b in pool)
         local = [b for b in pool if view.rtt_s(req.client_region, b.site) <= nearest + 1e-9]
         b = local[next(self._rr) % len(local)]
@@ -138,8 +145,8 @@ class GeoLeastLoaded(Policy):
     name = "geo_least_loaded"
 
     def choose(self, req, view, exclude=frozenset()):
-        pool = [b for b in view.healthy("own") if b.name not in exclude] or \
-               [b for b in view.healthy() if b.name not in exclude]
+        pool = [b for b in view.healthy("own", req.client_region) if b.name not in exclude] or \
+               [b for b in view.healthy(None, req.client_region) if b.name not in exclude]
         nearest = min(view.rtt_s(req.client_region, b.site) for b in pool)
         local = [b for b in pool if view.rtt_s(req.client_region, b.site) <= nearest + 1e-9]
         b = min(local, key=lambda b: (b.inflight / b.slots, b.name))
@@ -193,8 +200,14 @@ class Humboldt(Policy):
         return shared >= 0.5 * len(extra)
 
     def estimate(self, req: RouteRequest, b: BackendState, view: ClusterView) -> tuple[float, int]:
-        waiting = b.reported_waiting if b.reported_waiting is not None else max(0, b.inflight - b.slots + 1)
-        queue_s = waiting * b.avg_service_s / b.slots
+        if b.pending_prefill is not None:
+            # engine reports the prompt work queued ahead; admission waits add the old estimate
+            queue_s = b.pending_prefill / b.prefill_tps
+            if b.reported_waiting:
+                queue_s += b.reported_waiting * b.avg_service_s / b.slots
+        else:
+            waiting = b.reported_waiting if b.reported_waiting is not None else max(0, b.inflight - b.slots + 1)
+            queue_s = waiting * b.avg_service_s / b.slots
         tiers = view.tiers
         if tiers is not None and b.name in tiers.gpu:
             from .kvtiers import prefill_seconds
@@ -223,8 +236,8 @@ class Humboldt(Policy):
     def choose(self, req, view, exclude=frozenset()):
         if not exclude:
             self._note_sharing(req)
-        own = [b for b in view.healthy("own") if b.name not in exclude]
-        partner = [b for b in view.healthy("partner") if b.name not in exclude]
+        own = [b for b in view.healthy("own", req.client_region) if b.name not in exclude]
+        partner = [b for b in view.healthy("partner", req.client_region) if b.name not in exclude]
         name, scored = self._best(req, view, own or partner)
         reason = "lowest expected TTFT"
         if own and self.cross_site_util is not None:
@@ -260,8 +273,8 @@ class SessionAffinity(Policy):
     name = "session_affinity"
 
     def choose(self, req, view, exclude=frozenset()):
-        pool = [b for b in view.healthy("own") if b.name not in exclude] or \
-               [b for b in view.healthy() if b.name not in exclude]
+        pool = [b for b in view.healthy("own", req.client_region) if b.name not in exclude] or \
+               [b for b in view.healthy(None, req.client_region) if b.name not in exclude]
         nearest = min(view.rtt_s(req.client_region, b.site) for b in pool)
         local = [b for b in pool if view.rtt_s(req.client_region, b.site) <= nearest + 1e-9]
         key = req.session_key or str(req.block_hashes[:1])
@@ -280,14 +293,60 @@ class CacheAwareLocal(Humboldt):
     name = "cache_aware_local"
 
     def choose(self, req, view, exclude=frozenset()):
-        pool = [b for b in view.healthy("own") if b.name not in exclude] or \
-               [b for b in view.healthy() if b.name not in exclude]
+        pool = [b for b in view.healthy("own", req.client_region) if b.name not in exclude] or \
+               [b for b in view.healthy(None, req.client_region) if b.name not in exclude]
         nearest = min(view.rtt_s(req.client_region, b.site) for b in pool)
         local = [b for b in pool if view.rtt_s(req.client_region, b.site) <= nearest + 1e-9]
         name, scored = self._best(req, view, local)
         est, cached = scored[name]
         return Decision(name, self.name, est_ttft_s=round(est, 4), est_cached_tokens=cached,
                         reason="lowest expected TTFT in nearest site")
+
+
+class LLMD(Policy):
+    """llm-d's default scheduler, ported from the Gateway API Inference Extension v1.0.0 source
+    (pkg/epp/scheduling/framework/plugins): weighted sum of
+      prefix-cache-scorer  3 x  matched prompt blocks / total blocks (routing-history index)
+      queue-scorer         2 x  (max waiting - waiting) / (max - min), 1 when all equal
+      kv-cache-utilization 2 x  1 - KV cache usage
+      no-hit-lru-scorer    2 x  for requests with no prefix hit anywhere, least recently used
+                                 server for a cold request scores 1, most recent 0
+    max-score picker. llm-d schedules within one cluster, so each site runs its own and
+    callers reach their nearest allowed site (geo DNS)."""
+
+    name = "llmd"
+    WEIGHTS = {"prefix": 3.0, "queue": 2.0, "kv": 2.0, "nohit": 2.0}
+
+    def __init__(self):
+        self._cold_order: dict = {}     # backend -> last time it took a cold request
+        self._n = itertools.count()
+        self._rng = random.Random(7)
+
+    def choose(self, req, view, exclude=frozenset()):
+        pool = [b for b in view.healthy("own", req.client_region) if b.name not in exclude] or \
+               [b for b in view.healthy(None, req.client_region) if b.name not in exclude]
+        nearest = min(view.rtt_s(req.client_region, b.site) for b in pool)
+        pods = [b for b in pool if view.rtt_s(req.client_region, b.site) <= nearest + 1e-9]
+        total = max(1, len(req.block_hashes))
+        prefix = {b.name: view.index.match(b.name, req.block_hashes) / total for b in pods}
+        q = {b.name: (b.reported_waiting if b.reported_waiting is not None else max(0, b.inflight - b.slots)) for b in pods}
+        qmin, qmax = min(q.values()), max(q.values())
+        cold = max(prefix.values()) == 0
+        order = sorted(pods, key=lambda b: self._cold_order.get(b.name, -1))
+        nohit = {b.name: (1 - i / max(1, len(pods) - 1)) if cold else 0.0 for i, b in enumerate(order)}
+        w = self.WEIGHTS
+        score = {}
+        for b in pods:
+            qs = 1.0 if qmax == qmin else (qmax - q[b.name]) / (qmax - qmin)
+            kv = 1 - (b.kv_usage if b.kv_usage is not None else b.inflight / b.slots)
+            score[b.name] = w["prefix"] * prefix[b.name] + w["queue"] * qs + w["kv"] * kv + w["nohit"] * nohit[b.name]
+        top = max(score.values())
+        name = self._rng.choice(sorted(n for n, v in score.items() if v >= top - 1e-9))   # random tie-break, as llm-d
+        if cold:
+            self._cold_order[name] = next(self._n)
+        return Decision(name, self.name, reason=f"llm-d score {score[name]:.2f}",
+                        est_cached_tokens=int(prefix[name] * req.prompt_tokens),
+                        scores={k: round(v, 3) for k, v in score.items()})
 
 
 POLICIES = {
@@ -297,6 +356,7 @@ POLICIES = {
     "geo_least_loaded": GeoLeastLoaded,
     "session_affinity": SessionAffinity,
     "cache_aware_local": CacheAwareLocal,
+    "llmd": LLMD,
     "humboldt": Humboldt,
 }
 

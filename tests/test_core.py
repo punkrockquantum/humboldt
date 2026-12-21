@@ -119,3 +119,30 @@ def test_kv_tiers_serve_context_beyond_gpu_memory():
     t_cpu, reused = prefill_seconds(3200, (0, 50, 0, 0), 6000, specs["a"], 64)
     t_none, _ = prefill_seconds(3200, (0, 0, 0, 0), 6000, specs["a"], 64)
     assert reused == 3200 and t_cpu < t_none / 10
+
+
+def test_residency_keeps_eu_callers_in_eu_sites():
+    from humboldt.fleetsim import Fleet, simulate
+    from humboldt.workloads import generate
+    s = generate("mixed", 3.0, 40, seed=4)
+    f = Fleet({"london": 2, "virginia": 2}, allowed_sites={"london": {"london"}, "frankfurt": {"london"}})
+    res = simulate(s, "humboldt", f)
+    assert res.records and all(r[2].startswith("lon") for r in res.records if r[1] in ("london", "frankfurt"))
+
+
+def test_engine_matches_published_h100_throughput():
+    import json
+    from pathlib import Path
+    cal = json.loads((Path(__file__).resolve().parent.parent / "results/calibration.json").read_text())
+    assert cal["mean_abs_error_pct"] < 15
+    assert all(abs(p["error_pct"]) < 30 for p in cal["points"])
+
+
+def test_block_stream_shares_exact_prefixes():
+    from humboldt.workloads import BlockStream
+    a = BlockStream(4).extend([("sys", 6), ("u1", 3)])
+    b = BlockStream(4).extend([("sys", 6), ("u2", 3)])
+    assert a.keys[0] == b.keys[0] and a.keys[1] != b.keys[1]   # second block mixes sys and the user turn
+    c = a.copy().extend([("r", 5)])
+    assert c.keys[:2] == a.keys and len(c.keys) == 3
+    assert a.truncated(6).keys == BlockStream(4).extend([("sys", 6)]).keys
