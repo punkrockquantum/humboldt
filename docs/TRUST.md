@@ -16,6 +16,7 @@ Humboldt runs inside your environment: your cloud account, your data centre, or 
 |---|---|---|---|
 | Prompt and response text | **No** | Passed through to your server only | Not kept |
 | Prefix hashes (one-way, per block) | Yes | Gateway memory | Until restart, or evicted when full |
+| Workflow IDs, if clients send them | Only as a one-way hash, with start time and call count | Gateway memory | Until reported complete, or restart |
 | Token counts and timings | Yes | Gateway memory, last 20,000 per policy | Until restart |
 | Routing decisions and reasons | Yes | Gateway memory, last 500 | Until restart |
 | Configuration | Yes | YAML file you choose | Until you change it |
@@ -38,6 +39,7 @@ Set per caller region in the console (Routing, "Where callers' data may go") or 
 - **Sessions:** random 256-bit tokens in HttpOnly, SameSite=Strict cookies, ending after 12 hours of inactivity or on restart.
 - **Cross-site requests:** changes must carry a console-only header, which blocks forged form posts.
 - **Repeated failed sign-ins** are slowed down.
+- **Client applications:** name an environment variable in `inference_keys_env` and every `/v1` call needs one of the keys in it. If the variable is empty, calls are refused.
 - **Scripts** can use a separate admin token held in an environment variable.
 - **Console page headers:** a strict content security policy, no framing, no referrer.
 
@@ -52,7 +54,7 @@ Set per caller region in the console (Routing, "Where callers' data may go") or 
 
 Your security review should know these:
 
-- **The inference endpoint has no API key check yet.** Keep `/v1` on a private network or behind your existing API gateway.
+- **Client API keys are off by default.** Set `inference_keys_env` before exposing `/v1`, or keep it on a private network. Keys are shared per gateway: there are no per-tenant keys, limits or cache isolation yet.
 - **API keys are protected by file permissions but not encrypted at rest.** Encryption with a key from your secrets manager is planned.
 - **Single administrator,** no two-factor sign-in and no single sign-on yet.
 - **No audit log of configuration changes yet.** Routing decisions are logged.

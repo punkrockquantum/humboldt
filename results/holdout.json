@@ -1,0 +1,108 @@
+{
+ "even": {
+  "typical": {
+   "conversations": 916,
+   "calls": 27205,
+   "model_s_per_conversation": 79.30411772771666,
+   "ttft_p95_s": 1.4326018605056534,
+   "ttft_p99_s": 3.289281829030332
+  },
+  "llmd": {
+   "conversations": 916,
+   "calls": 27205,
+   "model_s_per_conversation": 76.35700066075,
+   "ttft_p95_s": 0.9706337741379771,
+   "ttft_p99_s": 2.8026150262884766
+  },
+  "humboldt_before": {
+   "conversations": 916,
+   "calls": 27205,
+   "model_s_per_conversation": 70.12062633480652,
+   "ttft_p95_s": 0.656432601426978,
+   "ttft_p99_s": 2.033783435220646
+  },
+  "humboldt": {
+   "conversations": 916,
+   "calls": 27205,
+   "model_s_per_conversation": 67.11540723712935,
+   "ttft_p95_s": 0.5755124738251827,
+   "ttft_p99_s": 1.9003527058224838
+  },
+  "humboldt_against": {
+   "typical": {
+    "change": -0.15369580848797926,
+    "ci95": [
+     -0.1731884306321715,
+     -0.1344164790303446
+    ]
+   },
+   "llmd": {
+    "change": -0.12103138341801223,
+    "ci95": [
+     -0.13883991727499512,
+     -0.10381288343493111
+    ]
+   },
+   "humboldt_before": {
+    "change": -0.0428578473233836,
+    "ci95": [
+     -0.053184818700250824,
+     -0.03370743858321301
+    ]
+   }
+  }
+ },
+ "uneven": {
+  "typical": {
+   "conversations": 916,
+   "calls": 27205,
+   "model_s_per_conversation": 193.8866835030829,
+   "ttft_p95_s": 13.238773198619105,
+   "ttft_p99_s": 24.559945245981552
+  },
+  "llmd": {
+   "conversations": 916,
+   "calls": 27205,
+   "model_s_per_conversation": 187.03855563531863,
+   "ttft_p95_s": 12.712222749364177,
+   "ttft_p99_s": 24.125727111504926
+  },
+  "humboldt_before": {
+   "conversations": 916,
+   "calls": 27205,
+   "model_s_per_conversation": 78.31090280593152,
+   "ttft_p95_s": 0.9052115159770214,
+   "ttft_p99_s": 2.3931835030428643
+  },
+  "humboldt": {
+   "conversations": 916,
+   "calls": 27205,
+   "model_s_per_conversation": 71.27092614346658,
+   "ttft_p95_s": 0.6949271829047446,
+   "ttft_p99_s": 2.0284006452268692
+  },
+  "humboldt_against": {
+   "typical": {
+    "change": -0.6324093802845757,
+    "ci95": [
+     -0.657015136386072,
+     -0.6059269747561982
+    ]
+   },
+   "llmd": {
+    "change": -0.618950617420142,
+    "ci95": [
+     -0.644813853294878,
+     -0.5915507490913388
+    ]
+   },
+   "humboldt_before": {
+    "change": -0.08989778447467611,
+    "ci95": [
+     -0.10600460783114463,
+     -0.07350426756187223
+    ]
+   }
+  }
+ }
+}

@@ -3,7 +3,7 @@
 **Workload-aware routing for AI inference.** Humboldt is an OpenAI-compatible gateway that sends each request to the GPU where it will start answering soonest, weighing three things at once:
 
 1. **Warm context.** How much of the prompt that GPU already holds in its KV cache. Multi-turn chats, agent loops and RAG over shared documents repeat most of their prompt every call. Recomputing it is the biggest hidden cost in inference.
-2. **Load.** Queue depth and utilisation, scraped from each server's vLLM-style metrics, so warm GPUs never become hot spots.
+2. **Load, including the load it adds.** Queue depth, prompt work still waiting, and the delay a new prompt causes to everyone already generating on that GPU. The last part is what makes whole multi-turn conversations faster, not only first tokens.
 3. **Network path.** Round-trip time from the caller's region to each site. A far GPU with the context warm can beat a near one without it, and Humboldt does that sum per request.
 
 When its own GPUs would miss the latency target, it can spill over to partner capacity.
@@ -16,14 +16,16 @@ On real production traffic (GitHub Copilot's published agent trace, June 2026, a
 
 | p99 time to first token | Typical routing | llm-d | Humboldt |
 |---|---|---|---|
-| Copilot agents, callers spread evenly | 2.99 s | 1.81 s | **1.75 s** |
-| Copilot agents, 70% of callers in one region | 4.58 s | 3.51 s | **2.64 s** |
-| Same, with EU callers kept in EU sites | 4.58 s | 3.51 s | **2.93 s** |
-| Mooncake chat (little shared context) | 1.93 s | 2.99 s | **1.84 s** |
+| Copilot agents, callers spread evenly | 2.99 s | 1.81 s | **1.68 s** |
+| Copilot agents, 70% of callers in one region | 4.58 s | 3.51 s | **1.92 s** |
+| Same, with EU callers kept in EU sites | 4.58 s | 3.51 s | **2.98 s** |
+| Mooncake chat (little shared context) | 1.93 s | 2.99 s | **1.39 s** |
 
-Capacity: 8 GPUs carry 40% (typical), 60% (llm-d) and at least 70% (Humboldt) of the Copilot peak hour with p99 under 3 s.
+Capacity: 8 GPUs carry 40% (typical), 60% (llm-d) and 70% (Humboldt) of the Copilot peak hour with p99 under 3 s.
 
-**In short:** much better than typical load balancing on agent traffic; level with llm-d when demand is even; ahead of llm-d when demand is lopsided across sites; no gain on traffic that shares little context. Not yet measured on real GPUs: [`deploy/gpu_benchmark/`](deploy/gpu_benchmark/) runs the same traces on rented hardware and compares with the simulator.
+Whole conversations: on 916 Copilot sessions kept out of all tuning, total model time per conversation was 12% lower than llm-d (95% range 10% to 14%) and 15% lower than typical routing, with callers spread evenly.
+
+**In short:** much better than typical load balancing on agent traffic, including whole multi-turn conversations; slightly ahead of llm-d's defaults when demand is even, clearly ahead when it is heavy or lopsided across sites; it also helps traffic that shares little context, by spreading bursts of new prompts. These are simulations on real traces. Not yet measured on real GPUs: [`deploy/gpu_benchmark/`](deploy/gpu_benchmark/) runs the same traces on rented hardware and compares with the simulator.
 
 ## Quick start
 
@@ -73,7 +75,7 @@ Scripts can reach the admin endpoints with the `X-Humboldt-Admin` header, if `ad
 
 If you open `humboldt/ui/index.html` directly with no gateway behind it, the console runs on demo data.
 
-The inference endpoint `/v1/chat/completions` does not check client API keys yet. Keep it on a private network, or put it behind your existing API gateway.
+Client API keys on `/v1` are off by default. Set `inference_keys_env: HUMBOLDT_API_KEYS` in the config and put a comma-separated list of keys in that variable; clients then send `Authorization: Bearer <key>`. Otherwise keep the endpoint on a private network.
 
 ## Use it in front of real servers
 
@@ -88,10 +90,13 @@ Point clients at `http://gateway:8000/v1`. Optional request headers:
 | Header | Purpose |
 |---|---|
 | `X-Session-Id` | stable conversation identity (otherwise derived from the prompt prefix) |
+| `X-Workflow-Id` | optional: groups the calls of one task, across several sessions or agents, so a pilot keeps them on one side and can time the whole task |
 | `X-Client-Region` | where the caller is (otherwise `default_region`) |
 | `X-Humboldt-Policy` | force a policy for benchmarking (needs `allow_policy_override: true`) |
 
-Open endpoints: `/v1/chat/completions` (streaming and non-streaming), `/v1/models`, `/healthz`. Signed-in endpoints: `/humboldt/stats`, `/humboldt/decisions`, `/humboldt/connectors`, `/humboldt/routing`, `/humboldt/credentials`, `/humboldt/rollout`, `/humboldt/pilot`, `/humboldt/pilot/report`, `/humboldt/market`, `/humboldt/feeds`, `/humboldt/trust`, `/humboldt/reset`.
+When a workflow ends, `POST /v1/workflows/complete` with the same `X-Workflow-Id` and, if you know it, `{"success": true}`. Humboldt then reports completion times and, if servers have `cost_per_hour` set, fleet cost per successful workflow. It cannot judge success or see dependencies between calls itself, so it reports neither unless told.
+
+Client endpoints: `/v1/chat/completions` (streaming and non-streaming), `/v1/models`, `/healthz`. Signed-in endpoints: `/humboldt/stats`, `/humboldt/decisions`, `/humboldt/connectors`, `/humboldt/routing`, `/humboldt/credentials`, `/humboldt/rollout`, `/humboldt/pilot`, `/humboldt/pilot/report`, `/humboldt/market`, `/humboldt/feeds`, `/humboldt/trust`, `/humboldt/reset`.
 
 Docker: `docker compose -f deploy/docker-compose.yml up --build`.
 
@@ -107,7 +112,7 @@ What a customer needs before routing production traffic through something new, b
    - `full`.
    Conversations are split by session, so none flips between sides. The safety switch hands everything back to the current setup if Humboldt's p95 is worse than allowed or its error rate is too high. **Stop now** does the same by hand, and failed requests are retried on another allowed server.
 3. **Success agreed up front.** On the Pilot page, or under `pilot:`, set:
-   - the measure (median, p95 or p99 time to first token);
+   - the measure (time to first token, mean full response time, or workflow completion time);
    - the improvement needed;
    - the minimum requests;
    - the dates;
@@ -140,13 +145,15 @@ humboldt/traces.py     Copilot, Mooncake, Azure, FreeInference and LMCache trace
 humboldt/rollout.py    shadow, canary, split and full rollout; safety switch; pilot verdict
 humboldt/pilot_report.py  printable pilot report
 humboldt/feeds.py      live public data: OpenRouter provider stats, Shadeform GPU prices, UK grid carbon
+humboldt/workflows.py  optional workflow IDs: completion time and cost per successful workflow
 humboldt/kvtiers.py    KV tiers beyond GPU memory (CPU, site store, chunk reuse) and their cost
 humboldt/ui/           the console (built from ui_src/ by scripts/build_ui.py)
 bench/run_sim.py       simulation benchmark: workloads, capacity sweep, spillover
 bench/live.py          replays a workload through a running gateway
 bench/pressure_test.py stronger baselines, seeds, sensitivity, capacity
 bench/tiers_test.py    Humboldt combined with engine-side KV tiers
-bench/real_eval.py     the evaluation on real traces (frozen settings)
+bench/real_eval.py     the evaluation on real traces (policy hash recorded)
+bench/holdout.py       whole-conversation test on Copilot sessions kept out of all tuning
 bench/load_test.py     gateway overhead under load
 deploy/gpu_benchmark/  run the same traces on rented GPUs and compare with the simulator
 ```

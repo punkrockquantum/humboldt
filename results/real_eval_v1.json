@@ -1,0 +1,1356 @@
+{
+ "frozen_policy_blob": "de17e7c6ef5086844c3d6c0e6254dc889e266499",
+ "fleet": "8 x H100 (4 London, 4 Virginia), GPU model calibrated to NVIDIA published numbers, FP8",
+ "window_s": 900,
+ "scenarios": {
+  "chat_balanced": {
+   "trace": "conversation_trace",
+   "load": 4,
+   "shares": {
+    "london": 0.4,
+    "frankfurt": 0.25,
+    "virginia": 0.35
+   },
+   "extras": {},
+   "typical": {
+    "ttft_p50_s": 0.1972889850047571,
+    "ttft_p95_s": 1.140959336971898,
+    "ttft_p99_s": 1.9250942430865374,
+    "reuse": 0.0706812444715052,
+    "slo_attainment": 0.9918224941958306,
+    "admission_wait_p95_s": 0.0,
+    "cross_site_share": 0.0,
+    "egress_usd_per_million_requests": 0.0,
+    "prefill_tokens_per_request": 11238.39266816916,
+    "requests": 6012.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.20174261667386395,
+      "ttft_p95_s": 1.2070262382648456,
+      "ttft_p99_s": 1.9938628225368171,
+      "reuse": 0.07106535588172927,
+      "slo_attainment": 0.990189083125223,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 12015.346414555834,
+      "requests": 5606
+     },
+     {
+      "ttft_p50_s": 0.19283535333565027,
+      "ttft_p95_s": 1.0748924356789507,
+      "ttft_p99_s": 1.8563256636362577,
+      "reuse": 0.07029713306128114,
+      "slo_attainment": 0.9934559052664381,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 10461.438921782486,
+      "requests": 6418
+     }
+    ]
+   },
+   "llmd": {
+    "ttft_p50_s": 0.35137655378036714,
+    "ttft_p95_s": 1.8476488410854552,
+    "ttft_p99_s": 2.987551648982283,
+    "reuse": 0.143808035880728,
+    "slo_attainment": 0.9606115548414661,
+    "admission_wait_p95_s": 0.0,
+    "cross_site_share": 0.0,
+    "egress_usd_per_million_requests": 0.0,
+    "prefill_tokens_per_request": 10355.613223495016,
+    "requests": 6012.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.3572984526608144,
+      "ttft_p95_s": 1.8488124437211408,
+      "ttft_p99_s": 2.9910706973656684,
+      "reuse": 0.142314297560361,
+      "slo_attainment": 0.9598644309668213,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 11093.77381377096,
+      "requests": 5606
+     },
+     {
+      "ttft_p50_s": 0.3454546548999199,
+      "ttft_p95_s": 1.8464852384497696,
+      "ttft_p99_s": 2.984032600598897,
+      "reuse": 0.14530177420109497,
+      "slo_attainment": 0.9613586787161109,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 9617.45263321907,
+      "requests": 6418
+     }
+    ]
+   },
+   "humboldt": {
+    "ttft_p50_s": 0.16758454944477574,
+    "ttft_p95_s": 1.06807942284737,
+    "ttft_p99_s": 1.8363154208782226,
+    "reuse": 0.16388740933066198,
+    "slo_attainment": 0.9938502152403821,
+    "admission_wait_p95_s": 0.0,
+    "cross_site_share": 0.016107841762826567,
+    "egress_usd_per_million_requests": 0.0325402022584759,
+    "prefill_tokens_per_request": 10111.938295227912,
+    "requests": 6012.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.17130322334373693,
+      "ttft_p95_s": 1.106038139972647,
+      "ttft_p99_s": 1.9071317277796607,
+      "reuse": 0.16339842023539142,
+      "slo_attainment": 0.9926864074206208,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.016946129147342132,
+      "egress_usd_per_million_requests": 0.036751965750981094,
+      "prefill_tokens_per_request": 10821.060292543703,
+      "requests": 5606
+     },
+     {
+      "ttft_p50_s": 0.16386587554581458,
+      "ttft_p95_s": 1.0301207057220931,
+      "ttft_p99_s": 1.7654991139767846,
+      "reuse": 0.16437639842593252,
+      "slo_attainment": 0.9950140230601433,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.015269554378311,
+      "egress_usd_per_million_requests": 0.028328438765970708,
+      "prefill_tokens_per_request": 9402.816297912123,
+      "requests": 6418
+     }
+    ]
+   }
+  },
+  "chat_uneven": {
+   "trace": "conversation_trace",
+   "load": 4,
+   "shares": {
+    "london": 0.7,
+    "frankfurt": 0.2,
+    "virginia": 0.1
+   },
+   "extras": {},
+   "typical": {
+    "ttft_p50_s": 0.3338796245546315,
+    "ttft_p95_s": 1.6999956508354293,
+    "ttft_p99_s": 2.601020779808942,
+    "reuse": 0.06781165714367324,
+    "slo_attainment": 0.96945527690527,
+    "admission_wait_p95_s": 0.0,
+    "cross_site_share": 0.0,
+    "egress_usd_per_million_requests": 0.0,
+    "prefill_tokens_per_request": 11275.068233802607,
+    "requests": 6012.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.34832473753660154,
+      "ttft_p95_s": 1.7634792604347518,
+      "ttft_p99_s": 2.507329395923359,
+      "reuse": 0.06585081315048011,
+      "slo_attainment": 0.967891544773457,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 12082.794149125937,
+      "requests": 5606
+     },
+     {
+      "ttft_p50_s": 0.31943451157266145,
+      "ttft_p95_s": 1.6365120412361067,
+      "ttft_p99_s": 2.694712163694525,
+      "reuse": 0.06977250113686635,
+      "slo_attainment": 0.9710190090370832,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 10467.342318479277,
+      "requests": 6418
+     }
+    ]
+   },
+   "llmd": {
+    "ttft_p50_s": 0.6423707219838045,
+    "ttft_p95_s": 2.6609768907287457,
+    "ttft_p99_s": 4.069638735336114,
+    "reuse": 0.13294746919376899,
+    "slo_attainment": 0.8932267124203723,
+    "admission_wait_p95_s": 0.0,
+    "cross_site_share": 0.0,
+    "egress_usd_per_million_requests": 0.0,
+    "prefill_tokens_per_request": 10486.948900768188,
+    "requests": 6012.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.6614882636122795,
+      "ttft_p95_s": 2.6940821715157366,
+      "ttft_p99_s": 4.218215815642335,
+      "reuse": 0.1314615525665493,
+      "slo_attainment": 0.8872636460934713,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 11234.149125936498,
+      "requests": 5606
+     },
+     {
+      "ttft_p50_s": 0.6232531803553295,
+      "ttft_p95_s": 2.627871609941755,
+      "ttft_p99_s": 3.921061655029893,
+      "reuse": 0.13443338582098865,
+      "slo_attainment": 0.8991897787472732,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 9739.748675599876,
+      "requests": 6418
+     }
+    ]
+   },
+   "humboldt": {
+    "ttft_p50_s": 0.3115803458283234,
+    "ttft_p95_s": 1.7089781296422504,
+    "ttft_p99_s": 2.8069751103495753,
+    "reuse": 0.12619358313038753,
+    "slo_attainment": 0.9675199978832278,
+    "admission_wait_p95_s": 0.0,
+    "cross_site_share": 0.01112989721758962,
+    "egress_usd_per_million_requests": 0.01648832942534637,
+    "prefill_tokens_per_request": 10566.934472919824,
+    "requests": 6012.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.31898401745352445,
+      "ttft_p95_s": 1.6923015824882897,
+      "ttft_p99_s": 2.7283489170198654,
+      "reuse": 0.12672009631193346,
+      "slo_attainment": 0.96931858722797,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.013378523011059578,
+      "egress_usd_per_million_requests": 0.01966378879771673,
+      "prefill_tokens_per_request": 11295.477702461649,
+      "requests": 5606
+     },
+     {
+      "ttft_p50_s": 0.30417667420312233,
+      "ttft_p95_s": 1.725654676796211,
+      "ttft_p99_s": 2.8856013036792856,
+      "reuse": 0.1256670699488416,
+      "slo_attainment": 0.9657214085384855,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.008881271424119663,
+      "egress_usd_per_million_requests": 0.013312870052976005,
+      "prefill_tokens_per_request": 9838.391243377999,
+      "requests": 6418
+     }
+    ]
+   }
+  },
+  "tools_balanced": {
+   "trace": "toolagent_trace",
+   "load": 2,
+   "shares": {
+    "london": 0.4,
+    "frankfurt": 0.25,
+    "virginia": 0.35
+   },
+   "extras": {},
+   "typical": {
+    "ttft_p50_s": 0.07269215999999068,
+    "ttft_p95_s": 0.7089467845038441,
+    "ttft_p99_s": 1.4445826806187156,
+    "reuse": 0.3711384588764094,
+    "slo_attainment": 0.9968481355855899,
+    "admission_wait_p95_s": 0.0,
+    "cross_site_share": 0.0,
+    "egress_usd_per_million_requests": 0.0,
+    "prefill_tokens_per_request": 5424.687506030759,
+    "requests": 11794.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.07219084800000053,
+      "ttft_p95_s": 0.7499035980701722,
+      "ttft_p99_s": 1.6180809891370105,
+      "reuse": 0.3572032714483086,
+      "slo_attainment": 0.9957881530603101,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 5779.683484183171,
+      "requests": 11159
+     },
+     {
+      "ttft_p50_s": 0.07319347199998083,
+      "ttft_p95_s": 0.667989970937516,
+      "ttft_p99_s": 1.271084372100421,
+      "reuse": 0.38507364630451013,
+      "slo_attainment": 0.9979081181108698,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 5069.691527878349,
+      "requests": 12429
+     }
+    ]
+   },
+   "llmd": {
+    "ttft_p50_s": 0.08542325764339967,
+    "ttft_p95_s": 0.9979749673549851,
+    "ttft_p99_s": 1.857328324655857,
+    "reuse": 0.42455992213513727,
+    "slo_attainment": 0.9924819069636082,
+    "admission_wait_p95_s": 0.0,
+    "cross_site_share": 0.0,
+    "egress_usd_per_million_requests": 0.0,
+    "prefill_tokens_per_request": 4965.429729120207,
+    "requests": 11794.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.08945234532593077,
+      "ttft_p95_s": 1.1031412101638816,
+      "ttft_p99_s": 2.045797007245154,
+      "reuse": 0.4076144987772254,
+      "slo_attainment": 0.989067120709741,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 5326.41276100009,
+      "requests": 11159
+     },
+     {
+      "ttft_p50_s": 0.08139416996086857,
+      "ttft_p95_s": 0.8928087245460886,
+      "ttft_p99_s": 1.6688596420665598,
+      "reuse": 0.44150534549304915,
+      "slo_attainment": 0.9958966932174752,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 4604.446697240325,
+      "requests": 12429
+     }
+    ]
+   },
+   "humboldt": {
+    "ttft_p50_s": 0.06845617209374455,
+    "ttft_p95_s": 0.6788568471149243,
+    "ttft_p99_s": 1.4175080405585971,
+    "reuse": 0.4427125329198291,
+    "slo_attainment": 0.9974077331336264,
+    "admission_wait_p95_s": 0.0,
+    "cross_site_share": 0.007375186155490257,
+    "egress_usd_per_million_requests": 0.016727463811565924,
+    "prefill_tokens_per_request": 4806.856712377761,
+    "requests": 11794.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.06426245618748772,
+      "ttft_p95_s": 0.6874023118205792,
+      "ttft_p99_s": 1.4967862419135896,
+      "reuse": 0.43148316117534347,
+      "slo_attainment": 0.996505063177704,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.007348328703288825,
+      "egress_usd_per_million_requests": 0.018801397974728917,
+      "prefill_tokens_per_request": 5111.798548257012,
+      "requests": 11159
+     },
+     {
+      "ttft_p50_s": 0.07264988800000138,
+      "ttft_p95_s": 0.6703113824092695,
+      "ttft_p99_s": 1.338229839203605,
+      "reuse": 0.4539419046643147,
+      "slo_attainment": 0.9983104030895487,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.007402043607691689,
+      "egress_usd_per_million_requests": 0.014653529648402929,
+      "prefill_tokens_per_request": 4501.914876498511,
+      "requests": 12429
+     }
+    ]
+   }
+  },
+  "tools_uneven": {
+   "trace": "toolagent_trace",
+   "load": 2,
+   "shares": {
+    "london": 0.7,
+    "frankfurt": 0.2,
+    "virginia": 0.1
+   },
+   "extras": {},
+   "typical": {
+    "ttft_p50_s": 0.1305849992030753,
+    "ttft_p95_s": 0.9398212503765491,
+    "ttft_p99_s": 1.7766420663594955,
+    "reuse": 0.36881321203693307,
+    "slo_attainment": 0.9928276038312527,
+    "admission_wait_p95_s": 0.0,
+    "cross_site_share": 0.0,
+    "egress_usd_per_million_requests": 0.0,
+    "prefill_tokens_per_request": 5444.595409555994,
+    "requests": 11794.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.13334970173436977,
+      "ttft_p95_s": 0.9833177029687319,
+      "ttft_p99_s": 1.9751297179334522,
+      "reuse": 0.35522846175337075,
+      "slo_attainment": 0.9903217134151806,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 5797.439913970786,
+      "requests": 11159
+     },
+     {
+      "ttft_p50_s": 0.12782029667178085,
+      "ttft_p95_s": 0.8963247977843664,
+      "ttft_p99_s": 1.5781544147855386,
+      "reuse": 0.3823979623204954,
+      "slo_attainment": 0.9953334942473248,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 5091.750905141202,
+      "requests": 12429
+     }
+    ]
+   },
+   "llmd": {
+    "ttft_p50_s": 0.1431544510743047,
+    "ttft_p95_s": 1.5244620865429859,
+    "ttft_p99_s": 2.550718527015666,
+    "reuse": 0.4276656050643542,
+    "slo_attainment": 0.974237574792687,
+    "admission_wait_p95_s": 0.0,
+    "cross_site_share": 0.0,
+    "egress_usd_per_million_requests": 0.0,
+    "prefill_tokens_per_request": 4937.753327805962,
+    "requests": 11794.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.15061724799991316,
+      "ttft_p95_s": 1.6270222729432875,
+      "ttft_p99_s": 2.806898099183097,
+      "reuse": 0.4131613156723092,
+      "slo_attainment": 0.9681871135406398,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 5276.538757953222,
+      "requests": 11159
+     },
+     {
+      "ttft_p50_s": 0.13569165414869622,
+      "ttft_p95_s": 1.4219019001426842,
+      "ttft_p99_s": 2.294538954848235,
+      "reuse": 0.4421698944563992,
+      "slo_attainment": 0.9802880360447341,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 4598.967897658701,
+      "requests": 12429
+     }
+    ]
+   },
+   "humboldt": {
+    "ttft_p50_s": 0.11511860475425328,
+    "ttft_p95_s": 0.9493908128635019,
+    "ttft_p99_s": 1.7382608871563345,
+    "reuse": 0.43175521654526605,
+    "slo_attainment": 0.9946372157002594,
+    "admission_wait_p95_s": 0.0,
+    "cross_site_share": 0.003280729714596995,
+    "egress_usd_per_million_requests": 0.006395411636527234,
+    "prefill_tokens_per_request": 4901.620984058347,
+    "requests": 11794.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.11578429978978966,
+      "ttft_p95_s": 0.9757045286327989,
+      "ttft_p99_s": 1.8049629438154764,
+      "reuse": 0.4196292001382877,
+      "slo_attainment": 0.9934581951787794,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.003584550586970159,
+      "egress_usd_per_million_requests": 0.00843233264629447,
+      "prefill_tokens_per_request": 5218.383009230218,
+      "requests": 11159
+     },
+     {
+      "ttft_p50_s": 0.11445290971871691,
+      "ttft_p95_s": 0.9230770970942049,
+      "ttft_p99_s": 1.6715588304971927,
+      "reuse": 0.44388123295224435,
+      "slo_attainment": 0.9958162362217394,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0029769088422238314,
+      "egress_usd_per_million_requests": 0.004358490626759997,
+      "prefill_tokens_per_request": 4584.858958886475,
+      "requests": 12429
+     }
+    ]
+   }
+  },
+  "agents_balanced": {
+   "trace": "copilot",
+   "load": 0.4,
+   "shares": {
+    "london": 0.4,
+    "frankfurt": 0.25,
+    "virginia": 0.35
+   },
+   "extras": {},
+   "typical": {
+    "ttft_p50_s": 0.04017581141020901,
+    "ttft_p95_s": 1.2894214100403611,
+    "ttft_p99_s": 2.9887311414839255,
+    "reuse": 0.7866455817246403,
+    "slo_attainment": 0.9753349966986182,
+    "admission_wait_p95_s": 0.0,
+    "cross_site_share": 0.0,
+    "egress_usd_per_million_requests": 0.0,
+    "prefill_tokens_per_request": 14065.672174703248,
+    "requests": 9468.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.04288785509759055,
+      "ttft_p95_s": 1.3643194138472259,
+      "ttft_p99_s": 2.782969512874658,
+      "reuse": 0.7897961972238702,
+      "slo_attainment": 0.9741955069823922,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 14510.465290427039,
+      "requests": 9882
+     },
+     {
+      "ttft_p50_s": 0.037463767722827473,
+      "ttft_p95_s": 1.2145234062334966,
+      "ttft_p99_s": 3.194492770093193,
+      "reuse": 0.7834949662254105,
+      "slo_attainment": 0.9764744864148442,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 13620.879058979457,
+      "requests": 9054
+     }
+    ]
+   },
+   "llmd": {
+    "ttft_p50_s": 0.027323651999956837,
+    "ttft_p95_s": 0.3161743380486496,
+    "ttft_p99_s": 1.8103912509783238,
+    "reuse": 0.9266123723866628,
+    "slo_attainment": 0.9913411657156836,
+    "admission_wait_p95_s": 0.0,
+    "cross_site_share": 0.0,
+    "egress_usd_per_million_requests": 0.0,
+    "prefill_tokens_per_request": 4836.799520323917,
+    "requests": 9468.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.028206879999977445,
+      "ttft_p95_s": 0.3281522363385129,
+      "ttft_p99_s": 1.822757097986018,
+      "reuse": 0.9281462045044307,
+      "slo_attainment": 0.991297308237199,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 4960.100586925723,
+      "requests": 9882
+     },
+     {
+      "ttft_p50_s": 0.02644042399993623,
+      "ttft_p95_s": 0.30419643975878624,
+      "ttft_p99_s": 1.7980254039706296,
+      "reuse": 0.9250785402688949,
+      "slo_attainment": 0.9913850231941683,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 4713.498453722112,
+      "requests": 9054
+     }
+    ]
+   },
+   "humboldt": {
+    "ttft_p50_s": 0.027570936000217785,
+    "ttft_p95_s": 0.3570083036060302,
+    "ttft_p99_s": 1.7459984673374738,
+    "reuse": 0.9218445528776626,
+    "slo_attainment": 0.9922935570145208,
+    "admission_wait_p95_s": 0.0,
+    "cross_site_share": 0.0028519431880685126,
+    "egress_usd_per_million_requests": 0.017893339650419685,
+    "prefill_tokens_per_request": 5147.594194497054,
+    "requests": 9468.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.02844073600034949,
+      "ttft_p95_s": 0.35773143605157076,
+      "ttft_p99_s": 1.7705511842536021,
+      "reuse": 0.9246028195097797,
+      "slo_attainment": 0.9922080550495851,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.005262092693786683,
+      "egress_usd_per_million_requests": 0.03479532078526614,
+      "prefill_tokens_per_request": 5204.70208459826,
+      "requests": 9882
+     },
+     {
+      "ttft_p50_s": 0.02670113600008608,
+      "ttft_p95_s": 0.35628517116048963,
+      "ttft_p99_s": 1.7214457504213454,
+      "reuse": 0.9190862862455454,
+      "slo_attainment": 0.9923790589794566,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0004417936823503424,
+      "egress_usd_per_million_requests": 0.0009913585155732272,
+      "prefill_tokens_per_request": 5090.486304395848,
+      "requests": 9054
+     }
+    ]
+   }
+  },
+  "agents_uneven": {
+   "trace": "copilot",
+   "load": 0.4,
+   "shares": {
+    "london": 0.7,
+    "frankfurt": 0.2,
+    "virginia": 0.1
+   },
+   "extras": {},
+   "typical": {
+    "ttft_p50_s": 0.048539741420052906,
+    "ttft_p95_s": 2.137039226631285,
+    "ttft_p99_s": 4.584797042599925,
+    "reuse": 0.7260288706178106,
+    "slo_attainment": 0.944812807027497,
+    "admission_wait_p95_s": 0.0,
+    "cross_site_share": 0.0,
+    "egress_usd_per_million_requests": 0.0,
+    "prefill_tokens_per_request": 18086.90583809428,
+    "requests": 9468.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.04972584964834914,
+      "ttft_p95_s": 2.1455933883698015,
+      "ttft_p99_s": 4.183022615163812,
+      "reuse": 0.7219029592528581,
+      "slo_attainment": 0.9436348917223234,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 19197.166767860755,
+      "requests": 9882
+     },
+     {
+      "ttft_p50_s": 0.04735363319175667,
+      "ttft_p95_s": 2.128485064892769,
+      "ttft_p99_s": 4.98657147003604,
+      "reuse": 0.7301547819827632,
+      "slo_attainment": 0.9459907223326707,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 16976.64490832781,
+      "requests": 9054
+     }
+    ]
+   },
+   "llmd": {
+    "ttft_p50_s": 0.029807296000422867,
+    "ttft_p95_s": 1.1802184726167677,
+    "ttft_p99_s": 3.5083615489758433,
+    "reuse": 0.8878560715595283,
+    "slo_attainment": 0.9705246561513332,
+    "admission_wait_p95_s": 0.0,
+    "cross_site_share": 0.0,
+    "egress_usd_per_million_requests": 0.0,
+    "prefill_tokens_per_request": 7351.7623287798,
+    "requests": 9468.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.02926619200084224,
+      "ttft_p95_s": 0.9146638221608273,
+      "ttft_p99_s": 3.018908967411152,
+      "reuse": 0.9030704322149171,
+      "slo_attainment": 0.9791540174053835,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 6691.0926937866825,
+      "requests": 9882
+     },
+     {
+      "ttft_p50_s": 0.030348400000003495,
+      "ttft_p95_s": 1.445773123072708,
+      "ttft_p99_s": 3.9978141305405352,
+      "reuse": 0.8726417109041396,
+      "slo_attainment": 0.961895294897283,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 8012.431963772918,
+      "requests": 9054
+     }
+    ]
+   },
+   "humboldt": {
+    "ttft_p50_s": 0.03198362838303649,
+    "ttft_p95_s": 0.7531855054181544,
+    "ttft_p99_s": 2.635810153078949,
+    "reuse": 0.8879331467325371,
+    "slo_attainment": 0.9850653214894,
+    "admission_wait_p95_s": 0.0,
+    "cross_site_share": 0.06511105397568043,
+    "egress_usd_per_million_requests": 0.28539921474190677,
+    "prefill_tokens_per_request": 7377.604204463565,
+    "requests": 9468.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.030297704000015302,
+      "ttft_p95_s": 0.7605252273130277,
+      "ttft_p99_s": 2.492274411238757,
+      "reuse": 0.8930373462339815,
+      "slo_attainment": 0.9860352155434122,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0301558388990083,
+      "egress_usd_per_million_requests": 0.16392876745598056,
+      "prefill_tokens_per_request": 7383.681238615665,
+      "requests": 9882
+     },
+     {
+      "ttft_p50_s": 0.03366955276605768,
+      "ttft_p95_s": 0.745845783523281,
+      "ttft_p99_s": 2.779345894919141,
+      "reuse": 0.8828289472310926,
+      "slo_attainment": 0.9840954274353877,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.10006626905235255,
+      "egress_usd_per_million_requests": 0.406869662027833,
+      "prefill_tokens_per_request": 7371.527170311465,
+      "requests": 9054
+     }
+    ]
+   }
+  },
+  "agents_uneven_eu_residency": {
+   "trace": "copilot",
+   "load": 0.4,
+   "shares": {
+    "london": 0.7,
+    "frankfurt": 0.2,
+    "virginia": 0.1
+   },
+   "extras": {
+    "allowed_sites": {
+     "london": [
+      "london"
+     ],
+     "frankfurt": [
+      "london"
+     ],
+     "virginia": [
+      "london",
+      "virginia"
+     ]
+    }
+   },
+   "typical": {
+    "ttft_p50_s": 0.048539741420052906,
+    "ttft_p95_s": 2.137039226631285,
+    "ttft_p99_s": 4.584797042599925,
+    "reuse": 0.7260288706178106,
+    "slo_attainment": 0.944812807027497,
+    "admission_wait_p95_s": 0.0,
+    "cross_site_share": 0.0,
+    "egress_usd_per_million_requests": 0.0,
+    "prefill_tokens_per_request": 18086.90583809428,
+    "requests": 9468.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.04972584964834914,
+      "ttft_p95_s": 2.1455933883698015,
+      "ttft_p99_s": 4.183022615163812,
+      "reuse": 0.7219029592528581,
+      "slo_attainment": 0.9436348917223234,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 19197.166767860755,
+      "requests": 9882
+     },
+     {
+      "ttft_p50_s": 0.04735363319175667,
+      "ttft_p95_s": 2.128485064892769,
+      "ttft_p99_s": 4.98657147003604,
+      "reuse": 0.7301547819827632,
+      "slo_attainment": 0.9459907223326707,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 16976.64490832781,
+      "requests": 9054
+     }
+    ]
+   },
+   "llmd": {
+    "ttft_p50_s": 0.029807296000422867,
+    "ttft_p95_s": 1.1802184726167677,
+    "ttft_p99_s": 3.5083615489758433,
+    "reuse": 0.8878560715595283,
+    "slo_attainment": 0.9705246561513332,
+    "admission_wait_p95_s": 0.0,
+    "cross_site_share": 0.0,
+    "egress_usd_per_million_requests": 0.0,
+    "prefill_tokens_per_request": 7351.7623287798,
+    "requests": 9468.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.02926619200084224,
+      "ttft_p95_s": 0.9146638221608273,
+      "ttft_p99_s": 3.018908967411152,
+      "reuse": 0.9030704322149171,
+      "slo_attainment": 0.9791540174053835,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 6691.0926937866825,
+      "requests": 9882
+     },
+     {
+      "ttft_p50_s": 0.030348400000003495,
+      "ttft_p95_s": 1.445773123072708,
+      "ttft_p99_s": 3.9978141305405352,
+      "reuse": 0.8726417109041396,
+      "slo_attainment": 0.961895294897283,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 8012.431963772918,
+      "requests": 9054
+     }
+    ]
+   },
+   "humboldt": {
+    "ttft_p50_s": 0.030358160000148928,
+    "ttft_p95_s": 1.0053797408101939,
+    "ttft_p99_s": 2.9265542075091195,
+    "reuse": 0.8726490026055627,
+    "slo_attainment": 0.9787885719481935,
+    "admission_wait_p95_s": 0.0,
+    "cross_site_share": 0.0,
+    "egress_usd_per_million_requests": 0.0,
+    "prefill_tokens_per_request": 8341.773088749429,
+    "requests": 9468.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.029639424000081818,
+      "ttft_p95_s": 0.8331461469500429,
+      "ttft_p99_s": 2.4938049906304567,
+      "reuse": 0.8921858380203759,
+      "slo_attainment": 0.9844161100991702,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 7442.4612426634285,
+      "requests": 9882
+     },
+     {
+      "ttft_p50_s": 0.03107689600021604,
+      "ttft_p95_s": 1.177613334670345,
+      "ttft_p99_s": 3.359303424387783,
+      "reuse": 0.8531121671907494,
+      "slo_attainment": 0.9731610337972167,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 9241.084934835431,
+      "requests": 9054
+     }
+    ]
+   }
+  },
+  "agents_balanced_tiers": {
+   "trace": "copilot",
+   "load": 0.4,
+   "shares": {
+    "london": 0.4,
+    "frankfurt": 0.25,
+    "virginia": 0.35
+   },
+   "extras": {
+    "cpu_cache_tokens": 4000000,
+    "site_cache_tokens": 100000000
+   },
+   "typical": {
+    "ttft_p50_s": 0.0379082026428971,
+    "ttft_p95_s": 0.5025867485459684,
+    "ttft_p99_s": 1.6693168230432336,
+    "reuse": 0.950765539333721,
+    "slo_attainment": 0.9931540085534154,
+    "admission_wait_p95_s": 0.3376168421052913,
+    "cross_site_share": 0.0,
+    "egress_usd_per_million_requests": 0.0,
+    "prefill_tokens_per_request": 3243.812416434403,
+    "requests": 9468.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.040043713684370236,
+      "ttft_p95_s": 0.5106400467196475,
+      "ttft_p99_s": 1.794275613096134,
+      "reuse": 0.9521576853467053,
+      "slo_attainment": 0.9927140255009107,
+      "admission_wait_p95_s": 0.3361347368421325,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 3302.5770087026917,
+      "requests": 9882
+     },
+     {
+      "ttft_p50_s": 0.03577269160142396,
+      "ttft_p95_s": 0.49453345037228935,
+      "ttft_p99_s": 1.5443580329903333,
+      "reuse": 0.9493733933207367,
+      "slo_attainment": 0.99359399160592,
+      "admission_wait_p95_s": 0.33909894736845014,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 3185.0478241661144,
+      "requests": 9054
+     }
+    ]
+   },
+   "llmd": {
+    "ttft_p50_s": 0.027215388000395024,
+    "ttft_p95_s": 0.21082814705213693,
+    "ttft_p99_s": 1.3136304899250004,
+    "reuse": 0.950765539333721,
+    "slo_attainment": 0.9953025220464302,
+    "admission_wait_p95_s": 0.0,
+    "cross_site_share": 0.0,
+    "egress_usd_per_million_requests": 0.0,
+    "prefill_tokens_per_request": 3243.812416434403,
+    "requests": 9468.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.028045120000821044,
+      "ttft_p95_s": 0.21164660047446152,
+      "ttft_p99_s": 1.3494768326987738,
+      "reuse": 0.9521576853467053,
+      "slo_attainment": 0.995243877757539,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 3302.5770087026917,
+      "requests": 9882
+     },
+     {
+      "ttft_p50_s": 0.026385655999969004,
+      "ttft_p95_s": 0.2100096936298123,
+      "ttft_p99_s": 1.277784147151227,
+      "reuse": 0.9493733933207367,
+      "slo_attainment": 0.9953611663353215,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 3185.0478241661144,
+      "requests": 9054
+     }
+    ]
+   },
+   "humboldt": {
+    "ttft_p50_s": 0.02730351200039627,
+    "ttft_p95_s": 0.1794685002402039,
+    "ttft_p99_s": 1.0875161335542474,
+    "reuse": 0.950765539333721,
+    "slo_attainment": 0.9958362554887232,
+    "admission_wait_p95_s": 0.0,
+    "cross_site_share": 0.0,
+    "egress_usd_per_million_requests": 0.0,
+    "prefill_tokens_per_request": 3243.812416434403,
+    "requests": 9468.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.028045120000821044,
+      "ttft_p95_s": 0.17929988889669576,
+      "ttft_p99_s": 1.1432988969477447,
+      "reuse": 0.9521576853467053,
+      "slo_attainment": 0.9956486541185995,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 3302.5770087026917,
+      "requests": 9882
+     },
+     {
+      "ttft_p50_s": 0.026561903999971492,
+      "ttft_p95_s": 0.179637111583712,
+      "ttft_p99_s": 1.03173337016075,
+      "reuse": 0.9493733933207367,
+      "slo_attainment": 0.9960238568588469,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 3185.0478241661144,
+      "requests": 9054
+     }
+    ]
+   }
+  },
+  "agents_uneven_tiers": {
+   "trace": "copilot",
+   "load": 0.4,
+   "shares": {
+    "london": 0.7,
+    "frankfurt": 0.2,
+    "virginia": 0.1
+   },
+   "extras": {
+    "cpu_cache_tokens": 4000000,
+    "site_cache_tokens": 100000000
+   },
+   "typical": {
+    "ttft_p50_s": 0.04190930446478615,
+    "ttft_p95_s": 0.6238283940292277,
+    "ttft_p99_s": 1.9307947028994512,
+    "reuse": 0.950765539333721,
+    "slo_attainment": 0.9908074322733906,
+    "admission_wait_p95_s": 0.42640842105256005,
+    "cross_site_share": 0.0,
+    "egress_usd_per_million_requests": 0.0,
+    "prefill_tokens_per_request": 3243.812416434403,
+    "requests": 9468.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.042435607140349024,
+      "ttft_p95_s": 0.6568367531787895,
+      "ttft_p99_s": 1.9275665686468677,
+      "reuse": 0.9521576853467053,
+      "slo_attainment": 0.9908925318761385,
+      "admission_wait_p95_s": 0.4539957894737209,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 3302.5770087026917,
+      "requests": 9882
+     },
+     {
+      "ttft_p50_s": 0.04138300178922327,
+      "ttft_p95_s": 0.590820034879666,
+      "ttft_p99_s": 1.9340228371520347,
+      "reuse": 0.9493733933207367,
+      "slo_attainment": 0.9907223326706428,
+      "admission_wait_p95_s": 0.3988210526313992,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 3185.0478241661144,
+      "requests": 9054
+     }
+    ]
+   },
+   "llmd": {
+    "ttft_p50_s": 0.028591585735555782,
+    "ttft_p95_s": 0.30950433483729256,
+    "ttft_p99_s": 1.5697214696867245,
+    "reuse": 0.950765539333721,
+    "slo_attainment": 0.9931401270579316,
+    "admission_wait_p95_s": 0.04053894736840119,
+    "cross_site_share": 0.0,
+    "egress_usd_per_million_requests": 0.0,
+    "prefill_tokens_per_request": 3243.812416434403,
+    "requests": 9468.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.028346715471046082,
+      "ttft_p95_s": 0.2834908464354057,
+      "ttft_p99_s": 1.5935570765432252,
+      "reuse": 0.9521576853467053,
+      "slo_attainment": 0.9930176077717061,
+      "admission_wait_p95_s": 0.0,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 3302.5770087026917,
+      "requests": 9882
+     },
+     {
+      "ttft_p50_s": 0.028836456000065482,
+      "ttft_p95_s": 0.3355178232391794,
+      "ttft_p99_s": 1.545885862830224,
+      "reuse": 0.9493733933207367,
+      "slo_attainment": 0.9932626463441573,
+      "admission_wait_p95_s": 0.08107789473680238,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 3185.0478241661144,
+      "requests": 9054
+     }
+    ]
+   },
+   "humboldt": {
+    "ttft_p50_s": 0.028786617858303942,
+    "ttft_p95_s": 0.2517955199919999,
+    "ttft_p99_s": 1.4293002277024178,
+    "reuse": 0.950765539333721,
+    "slo_attainment": 0.9939453543865324,
+    "admission_wait_p95_s": 0.07343157894740386,
+    "cross_site_share": 0.0,
+    "egress_usd_per_million_requests": 0.0,
+    "prefill_tokens_per_request": 3243.812416434403,
+    "requests": 9468.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.02870641171638033,
+      "ttft_p95_s": 0.2360475566874974,
+      "ttft_p99_s": 1.507792454150726,
+      "reuse": 0.9521576853467053,
+      "slo_attainment": 0.9935235782230317,
+      "admission_wait_p95_s": 0.055915789473709766,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 3302.5770087026917,
+      "requests": 9882
+     },
+     {
+      "ttft_p50_s": 0.028866824000227553,
+      "ttft_p95_s": 0.26754348329650235,
+      "ttft_p99_s": 1.3508080012541097,
+      "reuse": 0.9493733933207367,
+      "slo_attainment": 0.9943671305500331,
+      "admission_wait_p95_s": 0.09094736842109796,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 3185.0478241661144,
+      "requests": 9054
+     }
+    ]
+   }
+  },
+  "chat_balanced_tiers": {
+   "trace": "conversation_trace",
+   "load": 4,
+   "shares": {
+    "london": 0.4,
+    "frankfurt": 0.25,
+    "virginia": 0.35
+   },
+   "extras": {
+    "cpu_cache_tokens": 4000000,
+    "site_cache_tokens": 100000000
+   },
+   "typical": {
+    "ttft_p50_s": 0.16030229867902893,
+    "ttft_p95_s": 0.9629726338793283,
+    "ttft_p99_s": 1.7930759336732058,
+    "reuse": 0.25679618740670535,
+    "slo_attainment": 0.9946969797195655,
+    "admission_wait_p95_s": 0.11048421052630886,
+    "cross_site_share": 0.0,
+    "egress_usd_per_million_requests": 0.0,
+    "prefill_tokens_per_request": 8990.457433394771,
+    "requests": 6012.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.1658848943502146,
+      "ttft_p95_s": 1.0311990592616955,
+      "ttft_p99_s": 1.8432480134190166,
+      "reuse": 0.253796772729389,
+      "slo_attainment": 0.9937566892615055,
+      "admission_wait_p95_s": 0.10778947368419267,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 9651.798787013913,
+      "requests": 5606
+     },
+     {
+      "ttft_p50_s": 0.15471970300784324,
+      "ttft_p95_s": 0.894746208496961,
+      "ttft_p99_s": 1.7429038539273949,
+      "reuse": 0.2597956020840217,
+      "slo_attainment": 0.9956372701776254,
+      "admission_wait_p95_s": 0.11317894736842504,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 8329.116079775631,
+      "requests": 6418
+     }
+    ]
+   },
+   "llmd": {
+    "ttft_p50_s": 0.30769267239763953,
+    "ttft_p95_s": 1.6644136832520766,
+    "ttft_p99_s": 2.792219244373085,
+    "reuse": 0.25679618740670535,
+    "slo_attainment": 0.970312241691808,
+    "admission_wait_p95_s": 0.059284210526300285,
+    "cross_site_share": 0.0,
+    "egress_usd_per_million_requests": 0.0,
+    "prefill_tokens_per_request": 8990.457433394771,
+    "requests": 6012.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.31351242164145504,
+      "ttft_p95_s": 1.711745138670255,
+      "ttft_p99_s": 2.7734466065445145,
+      "reuse": 0.253796772729389,
+      "slo_attainment": 0.967891544773457,
+      "admission_wait_p95_s": 0.06467368421050423,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 9651.798787013913,
+      "requests": 5606
+     },
+     {
+      "ttft_p50_s": 0.3018729231538241,
+      "ttft_p95_s": 1.6170822278338983,
+      "ttft_p99_s": 2.8109918822016557,
+      "reuse": 0.2597956020840217,
+      "slo_attainment": 0.972732938610159,
+      "admission_wait_p95_s": 0.053894736842096336,
+      "cross_site_share": 0.0,
+      "egress_usd_per_million_requests": 0.0,
+      "prefill_tokens_per_request": 8329.116079775631,
+      "requests": 6418
+     }
+    ]
+   },
+   "humboldt": {
+    "ttft_p50_s": 0.13542434792575853,
+    "ttft_p95_s": 0.8597205762583603,
+    "ttft_p99_s": 1.7410219435901633,
+    "reuse": 0.29125444889750385,
+    "slo_attainment": 0.993761025086975,
+    "admission_wait_p95_s": 0.026374736842101253,
+    "cross_site_share": 0.026412459072309005,
+    "egress_usd_per_million_requests": 0.06176084955719549,
+    "prefill_tokens_per_request": 8572.956065553011,
+    "requests": 6012.0,
+    "windows": [
+     {
+      "ttft_p50_s": 0.14170136647262643,
+      "ttft_p95_s": 0.8938071861309883,
+      "ttft_p99_s": 1.8381535813562304,
+      "reuse": 0.2891829350823411,
+      "slo_attainment": 0.9925080271138066,
+      "admission_wait_p95_s": 0.026947368421048168,
+      "cross_site_share": 0.028362468783446306,
+      "egress_usd_per_million_requests": 0.0720637745272922,
+      "prefill_tokens_per_request": 9194.094898323225,
+      "requests": 5606
+     },
+     {
+      "ttft_p50_s": 0.12914732937889062,
+      "ttft_p95_s": 0.8256339663857323,
+      "ttft_p99_s": 1.6438903058240963,
+      "reuse": 0.29332596271266664,
+      "slo_attainment": 0.9950140230601433,
+      "admission_wait_p95_s": 0.025802105263154337,
+      "cross_site_share": 0.024462449361171704,
+      "egress_usd_per_million_requests": 0.05145792458709879,
+      "prefill_tokens_per_request": 7951.817232782799,
+      "requests": 6418
+     }
+    ]
+   }
+  }
+ },
+ "capacity": {
+  "typical": {
+   "0.2": {
+    "admission_wait_p95_s": 0.0,
+    "ttft_p99_s": 2.232088592657627
+   },
+   "0.3": {
+    "admission_wait_p95_s": 0.0,
+    "ttft_p99_s": 2.9519620880258683
+   },
+   "0.4": {
+    "admission_wait_p95_s": 0.0,
+    "ttft_p99_s": 2.9887311414839255
+   },
+   "0.5": {
+    "admission_wait_p95_s": 0.0,
+    "ttft_p99_s": 3.3141465270532193
+   },
+   "0.6": {
+    "admission_wait_p95_s": 0.0,
+    "ttft_p99_s": 3.632561375659064
+   },
+   "0.7": {
+    "admission_wait_p95_s": 0.0,
+    "ttft_p99_s": 8.69540038743758
+   },
+   "max_load_p99_under_2.5s": 0.2,
+   "max_load_p99_under_3.0s": 0.4
+  },
+  "llmd": {
+   "0.2": {
+    "admission_wait_p95_s": 0.0,
+    "ttft_p99_s": 1.306050844320629
+   },
+   "0.3": {
+    "admission_wait_p95_s": 0.0,
+    "ttft_p99_s": 1.6920989506181923
+   },
+   "0.4": {
+    "admission_wait_p95_s": 0.0,
+    "ttft_p99_s": 1.8103912509783238
+   },
+   "0.5": {
+    "admission_wait_p95_s": 0.0,
+    "ttft_p99_s": 2.1731436332593095
+   },
+   "0.6": {
+    "admission_wait_p95_s": 0.0,
+    "ttft_p99_s": 2.7111981903506415
+   },
+   "0.7": {
+    "admission_wait_p95_s": 0.0,
+    "ttft_p99_s": 4.848314126711248
+   },
+   "max_load_p99_under_2.5s": 0.5,
+   "max_load_p99_under_3.0s": 0.6
+  },
+  "humboldt": {
+   "0.2": {
+    "admission_wait_p95_s": 0.0,
+    "ttft_p99_s": 1.3197183957393401
+   },
+   "0.3": {
+    "admission_wait_p95_s": 0.0,
+    "ttft_p99_s": 1.67913524204657
+   },
+   "0.4": {
+    "admission_wait_p95_s": 0.0,
+    "ttft_p99_s": 1.7459984673374738
+   },
+   "0.5": {
+    "admission_wait_p95_s": 0.0,
+    "ttft_p99_s": 2.1227408607272844
+   },
+   "0.6": {
+    "admission_wait_p95_s": 0.0,
+    "ttft_p99_s": 2.3312493758199784
+   },
+   "0.7": {
+    "admission_wait_p95_s": 0.0,
+    "ttft_p99_s": 2.7645871139611806
+   },
+   "max_load_p99_under_2.5s": 0.6,
+   "max_load_p99_under_3.0s": 0.7
+  }
+ },
+ "runtime_s": 7
+}

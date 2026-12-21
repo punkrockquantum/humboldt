@@ -43,7 +43,21 @@ class BackendState:
     avg_service_s: float = 2.0           # EWMA of slot time per request
     kv_usage: Optional[float] = None     # share of GPU KV memory in use (vLLM gpu_cache_usage_perc)
     pending_prefill: Optional[float] = None   # prompt tokens queued ahead on this GPU, if known
+    unread: dict = field(default_factory=dict)    # request -> prompt tokens believed uncached, until its first token
     external_ttft_s: Optional[float] = None   # live median TTFT published for an API provider (OpenRouter)
+
+    # ---- prompt work the router has sent and not yet seen a first token for
+    def sent(self, uncached: float):
+        ticket = object()
+        self.unread[ticket] = uncached
+        if self.pending_prefill is not None:
+            self.pending_prefill = sum(self.unread.values())
+        return ticket
+
+    def first_token(self, ticket) -> None:
+        """Its prompt has been read (or the request failed). Safe to call twice."""
+        if self.unread.pop(ticket, None) is not None and self.pending_prefill is not None:
+            self.pending_prefill = float(sum(self.unread.values()))
 
     def observe_service(self, seconds: float, alpha: float = 0.1) -> None:
         self.avg_service_s = (1 - alpha) * self.avg_service_s + alpha * seconds
@@ -160,12 +174,23 @@ class Humboldt(Policy):
     name = "humboldt"
 
     def __init__(self, ttft_slo_s: float = 2.0, overload_factor: float = 1.5,
-                 load_weight: float = 0.25, cross_site_util: float = 0.85, cross_site_min_s: float = 0.05):
+                 load_weight: float = 0.25, cross_site_util: float = 0.85, cross_site_min_s: float = 0.05,
+                 delay_weight: float = 1.0, cold_spread_s: float = 0.05):
         self.ttft_slo_s = ttft_slo_s
         self.overload_factor = overload_factor   # never queue beyond slots * factor
         # Penalty for utilisation below saturation. Without it, cache affinity
         # piles sessions onto whichever GPU warmed up first (hot-spotting).
         self.load_weight = load_weight
+        # What a request costs everyone else: while a GPU reads new prompt tokens, every request
+        # generating there slows down. 1.0 charges that delay at face value (prompt-reading time
+        # x requests in flight), which is what makes whole conversations faster, not only first tokens.
+        self.delay_weight = delay_weight
+        # Conversations with little cached anywhere go, by up to this many seconds of preference, to
+        # the server that least recently took one, so cold starts do not pile onto one GPU
+        # (llm-d's no-hit scorer applies the same idea within a site).
+        self.cold_spread_s = cold_spread_s
+        self._last_cold: dict = {}
+        self._cold_n = 0
         # Leaving the caller's nearest site: when that site is busy (mean utilisation at or
         # above cross_site_util), balance load across sites on the full score; otherwise move
         # only for a predicted wait at least cross_site_min_s shorter. None disables the rule.
@@ -231,9 +256,17 @@ class Humboldt(Policy):
             est, cached = self.estimate(req, b, view)
             util = b.inflight / b.slots
             score = est + self.load_weight * util * b.avg_service_s
+            if b.external_ttft_s is None:
+                read_s = max(1, req.prompt_tokens - cached) / b.prefill_tps
+                score += self.delay_weight * read_s * b.inflight
             if b.inflight >= b.slots * self.overload_factor:
                 score += 1000.0   # hard back-pressure: never pile onto a full GPU
             scored[b.name] = (score, cached, util, est)
+        if self.cold_spread_s and scored and max(v[1] for v in scored.values()) < 0.5 * req.prompt_tokens:
+            order = sorted(scored, key=lambda n: self._last_cold.get(n, -1))
+            for i, n in enumerate(order):
+                v = scored[n]
+                scored[n] = (v[0] + self.cold_spread_s * i / max(1, len(order) - 1), *v[1:])
         # ties (e.g. a brand-new session, nothing cached) go to the least-loaded
         name = min(scored, key=lambda n: (round(scored[n][0], 3), scored[n][2], n))
         self._est = {k: v[3] for k, v in scored.items()}   # predicted TTFT, without the load-spreading term
@@ -259,12 +292,17 @@ class Humboldt(Policy):
                     reason = "another site holds this conversation and answers sooner"
                 else:
                     name, reason = ln, "lowest expected TTFT in nearest site"
+        own_est = self._est
         if partner and own and self._est.get(name, scored[name][0]) > self.ttft_slo_s:
             p_name, p_scored = self._best(req, view, partner)
             if p_scored[p_name][0] < scored[name][0]:
                 name, scored = p_name, {**scored, **p_scored}
                 reason = "spillover: own capacity would miss SLO"
-        est, cached = scored[name]
+        cached = scored[name][1]
+        est = {**self._est, **own_est}[name]       # the plain prediction, without the penalties used to rank
+        if cached < 0.5 * req.prompt_tokens:
+            self._cold_n += 1
+            self._last_cold[name] = self._cold_n
         if cached:
             reason += f", reuses ~{cached} cached tokens"
         return Decision(name, self.name, est_ttft_s=round(est, 4), est_cached_tokens=cached,
@@ -297,6 +335,9 @@ class CacheAwareLocal(Humboldt):
     one cluster. Humboldt without cross-site, network or spillover decisions."""
 
     name = "cache_aware_local"
+
+    def __init__(self, **kw):
+        super().__init__(**{"delay_weight": 0.0, "cold_spread_s": 0.0, **kw})
 
     def choose(self, req, view, exclude=frozenset()):
         pool = [b for b in view.healthy("own", req.client_region) if b.name not in exclude] or \

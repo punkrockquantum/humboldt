@@ -1,17 +1,19 @@
-"""Evaluation on real production traces, with Humboldt's settings frozen beforehand.
+"""Evaluation on real production traces.
 
     python scripts/fetch_traces.py        # once: downloads the traces into data/
     python -m bench.real_eval             # writes results/real_eval.json
 
-Nothing in this evaluation was used to tune Humboldt: its parameters were fixed on
-synthetic traffic before these traces were replayed (the policy file's hash is
-recorded in the output).
+Humboldt's first settings were fixed on synthetic traffic (those results: real_eval_v1.json).
+Two terms were added on 21 December 2026 (delay caused to others, cold-start spreading), tuned
+on Copilot minutes 30-60; this scores minutes 0-30 and the Mooncake traces. One earlier
+variant (cold-start spreading alone) was also scored on those before the final choice, so
+bench.holdout adds a test on sessions used nowhere else. The policy file's hash is recorded.
 
 Fleet: 8 H100s (4 in London, 4 in Virginia) on the GPU model calibrated to NVIDIA's
 published numbers, serving an 8B-class model in FP8. Routers:
   typical    nearest site, then least-loaded GPU (geo DNS + least-request balancer)
   llmd       llm-d's default scheduler, ported from source, one per site
-  humboldt   Humboldt, frozen
+  humboldt   Humboldt
 """
 from __future__ import annotations
 
@@ -77,13 +79,13 @@ SCENARIOS = {
     "chat_balanced_tiers": ("conversation_trace", 4, BALANCED, {"cpu_cache_tokens": 4_000_000, "site_cache_tokens": 100_000_000}),
 }
 KEYS = ("ttft_p50_s", "ttft_p95_s", "ttft_p99_s", "reuse", "slo_attainment", "admission_wait_p95_s",
-        "cross_site_share", "egress_usd_per_million_requests", "prefill_tokens_per_request", "requests")
+        "cross_site_share", "egress_usd_per_million_requests", "prefill_tokens_per_request", "requests", "model_s_per_conversation")
 
 
 def main():
     t0 = time.time()
     jobs = [(name, tr, w, sh, ld, r, ex) for name, (tr, ld, sh, ex) in SCENARIOS.items() for w in (0, 1) for r in ROUTERS]
-    cap_loads = [0.2, 0.3, 0.4, 0.5, 0.6, 0.7]
+    cap_loads = [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
     cap_jobs = [("capacity", "copilot", w, BALANCED, ld, r, {}) for ld in cap_loads for w in (0, 1) for r in ROUTERS]
     raw = Path("results/real_eval_raw.jsonl")
     done = {}
@@ -98,7 +100,7 @@ def main():
             fh.write(json.dumps([_key(job), m], default=str) + "\n")
             fh.flush()
     res = [(j, done[json.dumps(_key(j), sort_keys=True, default=str)]) for j in jobs + cap_jobs]
-    out = {"frozen_policy_blob": hashlib.sha1(Path("humboldt/policy.py").read_bytes()).hexdigest(),
+    out = {"policy_sha1": hashlib.sha1(Path("humboldt/policy.py").read_bytes()).hexdigest(),
            "fleet": "8 x H100 (4 London, 4 Virginia), GPU model calibrated to NVIDIA published numbers, FP8",
            "window_s": WINDOW, "scenarios": {}, "capacity": {}}
     for (name, tr, w, sh, ld, r, ex), m in res:

@@ -9,7 +9,7 @@ GPU model calibrated to NVIDIA's published numbers. Caller regions are assigned
 by stated shares, because the trace does not say where callers are.
 
 Both sides get exactly the same sessions. Headline figures come from
-results/real_eval.json (frozen router, real traces), not from this replay.
+results/real_eval.json (real traces), not from this replay.
 """
 from __future__ import annotations
 

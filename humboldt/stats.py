@@ -16,6 +16,7 @@ class ArmStats:
         self.prompt_tokens = 0
         self.cached_tokens = 0
         self.cached_reported = 0
+        self.workflows = deque(maxlen=maxlen)  # completed workflows: (seconds, calls, success or None)
         self.errors = 0
         self.requests = 0
 
@@ -38,6 +39,7 @@ class ArmStats:
             "ttft_p50_s": pct(t, 50),
             "ttft_p95_s": pct(t, 95),
             "e2e_p50_s": pct(list(self.e2e), 50),
+            "e2e_mean_s": sum(self.e2e) / len(self.e2e) if self.e2e else None,
             "router_overhead_p50_ms": pct(list(self.overhead_ms), 50),
             "router_overhead_p99_ms": pct(list(self.overhead_ms), 99),
             "cache_hit_rate": (self.cached_tokens / self.prompt_tokens)
@@ -69,22 +71,23 @@ def by_session(values, sessions) -> list:
     return list(groups.values())
 
 
-def cluster_bootstrap_diff(a_groups: list, b_groups: list, p: float = 95, n: int = 400,
+def cluster_bootstrap_diff(a_groups: list, b_groups: list, p: float | None = 95, n: int = 400,
                            seed: int = 0, level: float = 0.95) -> dict:
     """CI for the relative change in the p-th percentile of b against a, resampling whole
     conversations. Calls within one agent conversation are strongly correlated, so resampling
-    single requests would make the range far too narrow."""
+    single requests would make the range far too narrow. p=None compares means."""
+    stat = (lambda v: sum(v) / len(v)) if p is None else (lambda v: pct(v, p))
     rng = random.Random(seed)
     flat = lambda gs: [v for g in gs for v in g]
-    base = pct(flat(a_groups), p)
-    point = (pct(flat(b_groups), p) - base) / base
+    base = stat(flat(a_groups))
+    point = (stat(flat(b_groups)) - base) / base
     sims = []
     for _ in range(n):
         ra = flat([rng.choice(a_groups) for _ in a_groups])
         rb = flat([rng.choice(b_groups) for _ in b_groups])
-        pa = pct(ra, p)
+        pa = stat(ra)
         if pa > 0:
-            sims.append((pct(rb, p) - pa) / pa)
+            sims.append((stat(rb) - pa) / pa)
     sims.sort()
     lo = (1 - level) / 2
     return {"relative_change": point, "ci_low": sims[int(lo * len(sims))],

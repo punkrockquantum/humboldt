@@ -1,5 +1,5 @@
 {
- "frozen_policy_blob": "de17e7c6ef5086844c3d6c0e6254dc889e266499",
+ "policy_sha1": "b7c11145bc0e69a0d420b0ce6e759748415c647e",
  "fleet": "8 x H100 (4 London, 4 Virginia), GPU model calibrated to NVIDIA published numbers, FP8",
  "window_s": 900,
  "scenarios": {
@@ -23,6 +23,7 @@
     "egress_usd_per_million_requests": 0.0,
     "prefill_tokens_per_request": 11238.39266816916,
     "requests": 6012.0,
+    "model_s_per_conversation": 1.8871270951881205,
     "windows": [
      {
       "ttft_p50_s": 0.20174261667386395,
@@ -34,7 +35,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 12015.346414555834,
-      "requests": 5606
+      "requests": 5606,
+      "model_s_per_conversation": 1.893466529800851
      },
      {
       "ttft_p50_s": 0.19283535333565027,
@@ -46,7 +48,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 10461.438921782486,
-      "requests": 6418
+      "requests": 6418,
+      "model_s_per_conversation": 1.88078766057539
      }
     ]
    },
@@ -61,6 +64,7 @@
     "egress_usd_per_million_requests": 0.0,
     "prefill_tokens_per_request": 10355.613223495016,
     "requests": 6012.0,
+    "model_s_per_conversation": 2.197398097569641,
     "windows": [
      {
       "ttft_p50_s": 0.3572984526608144,
@@ -72,7 +76,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 11093.77381377096,
-      "requests": 5606
+      "requests": 5606,
+      "model_s_per_conversation": 2.216018061916116
      },
      {
       "ttft_p50_s": 0.3454546548999199,
@@ -84,45 +89,49 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 9617.45263321907,
-      "requests": 6418
+      "requests": 6418,
+      "model_s_per_conversation": 2.1787781332231657
      }
     ]
    },
    "humboldt": {
-    "ttft_p50_s": 0.16758454944477574,
-    "ttft_p95_s": 1.06807942284737,
-    "ttft_p99_s": 1.8363154208782226,
-    "reuse": 0.16388740933066198,
-    "slo_attainment": 0.9938502152403821,
+    "ttft_p50_s": 0.1190980236107119,
+    "ttft_p95_s": 0.6715066253849264,
+    "ttft_p99_s": 1.3948687294919988,
+    "reuse": 0.16102238312174344,
+    "slo_attainment": 0.9981178904274646,
     "admission_wait_p95_s": 0.0,
-    "cross_site_share": 0.016107841762826567,
-    "egress_usd_per_million_requests": 0.0325402022584759,
-    "prefill_tokens_per_request": 10111.938295227912,
+    "cross_site_share": 0.07974452982808897,
+    "egress_usd_per_million_requests": 0.129332833058379,
+    "prefill_tokens_per_request": 10148.984178600655,
     "requests": 6012.0,
+    "model_s_per_conversation": 1.516295221305891,
     "windows": [
      {
-      "ttft_p50_s": 0.17130322334373693,
-      "ttft_p95_s": 1.106038139972647,
-      "ttft_p99_s": 1.9071317277796607,
-      "reuse": 0.16339842023539142,
-      "slo_attainment": 0.9926864074206208,
+      "ttft_p50_s": 0.1268574742695205,
+      "ttft_p95_s": 0.7031325253893885,
+      "ttft_p99_s": 1.473467800676168,
+      "reuse": 0.15768254705875473,
+      "slo_attainment": 0.998572957545487,
       "admission_wait_p95_s": 0.0,
-      "cross_site_share": 0.016946129147342132,
-      "egress_usd_per_million_requests": 0.036751965750981094,
-      "prefill_tokens_per_request": 10821.060292543703,
-      "requests": 5606
+      "cross_site_share": 0.07955761683910097,
+      "egress_usd_per_million_requests": 0.12701892258294684,
+      "prefill_tokens_per_request": 10894.992508027113,
+      "requests": 5606,
+      "model_s_per_conversation": 1.5444923770625736
      },
      {
-      "ttft_p50_s": 0.16386587554581458,
-      "ttft_p95_s": 1.0301207057220931,
-      "ttft_p99_s": 1.7654991139767846,
-      "reuse": 0.16437639842593252,
-      "slo_attainment": 0.9950140230601433,
+      "ttft_p50_s": 0.1113385729519033,
+      "ttft_p95_s": 0.6398807253804645,
+      "ttft_p99_s": 1.3162696583078297,
+      "reuse": 0.16436221918473212,
+      "slo_attainment": 0.9976628233094422,
       "admission_wait_p95_s": 0.0,
-      "cross_site_share": 0.015269554378311,
-      "egress_usd_per_million_requests": 0.028328438765970708,
-      "prefill_tokens_per_request": 9402.816297912123,
-      "requests": 6418
+      "cross_site_share": 0.07993144281707697,
+      "egress_usd_per_million_requests": 0.13164674353381114,
+      "prefill_tokens_per_request": 9402.975849174198,
+      "requests": 6418,
+      "model_s_per_conversation": 1.4880980655492082
      }
     ]
    }
@@ -147,6 +156,7 @@
     "egress_usd_per_million_requests": 0.0,
     "prefill_tokens_per_request": 11275.068233802607,
     "requests": 6012.0,
+    "model_s_per_conversation": 3.4603754288993844,
     "windows": [
      {
       "ttft_p50_s": 0.34832473753660154,
@@ -158,7 +168,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 12082.794149125937,
-      "requests": 5606
+      "requests": 5606,
+      "model_s_per_conversation": 3.5307046066008443
      },
      {
       "ttft_p50_s": 0.31943451157266145,
@@ -170,7 +181,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 10467.342318479277,
-      "requests": 6418
+      "requests": 6418,
+      "model_s_per_conversation": 3.390046251197924
      }
     ]
    },
@@ -185,6 +197,7 @@
     "egress_usd_per_million_requests": 0.0,
     "prefill_tokens_per_request": 10486.948900768188,
     "requests": 6012.0,
+    "model_s_per_conversation": 3.698936532581639,
     "windows": [
      {
       "ttft_p50_s": 0.6614882636122795,
@@ -196,7 +209,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 11234.149125936498,
-      "requests": 5606
+      "requests": 5606,
+      "model_s_per_conversation": 3.7611283801103106
      },
      {
       "ttft_p50_s": 0.6232531803553295,
@@ -208,45 +222,49 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 9739.748675599876,
-      "requests": 6418
+      "requests": 6418,
+      "model_s_per_conversation": 3.6367446850529674
      }
     ]
    },
    "humboldt": {
-    "ttft_p50_s": 0.3115803458283234,
-    "ttft_p95_s": 1.7089781296422504,
-    "ttft_p99_s": 2.8069751103495753,
-    "reuse": 0.12619358313038753,
-    "slo_attainment": 0.9675199978832278,
+    "ttft_p50_s": 0.1335990919260639,
+    "ttft_p95_s": 0.6785405415063837,
+    "ttft_p99_s": 1.4293737332138843,
+    "reuse": 0.1697139502184723,
+    "slo_attainment": 0.99778369834128,
     "admission_wait_p95_s": 0.0,
-    "cross_site_share": 0.01112989721758962,
-    "egress_usd_per_million_requests": 0.01648832942534637,
-    "prefill_tokens_per_request": 10566.934472919824,
+    "cross_site_share": 0.18104444921508772,
+    "egress_usd_per_million_requests": 0.27813563361029625,
+    "prefill_tokens_per_request": 10040.760452229932,
     "requests": 6012.0,
+    "model_s_per_conversation": 1.5897035888769113,
     "windows": [
      {
-      "ttft_p50_s": 0.31898401745352445,
-      "ttft_p95_s": 1.6923015824882897,
-      "ttft_p99_s": 2.7283489170198654,
-      "reuse": 0.12672009631193346,
-      "slo_attainment": 0.96931858722797,
+      "ttft_p50_s": 0.1384885639765625,
+      "ttft_p95_s": 0.705884704632685,
+      "ttft_p99_s": 1.4936330294752318,
+      "reuse": 0.17007458834967182,
+      "slo_attainment": 0.9982161969318587,
       "admission_wait_p95_s": 0.0,
-      "cross_site_share": 0.013378523011059578,
-      "egress_usd_per_million_requests": 0.01966378879771673,
-      "prefill_tokens_per_request": 11295.477702461649,
-      "requests": 5606
+      "cross_site_share": 0.1821262932572244,
+      "egress_usd_per_million_requests": 0.29301629682483055,
+      "prefill_tokens_per_request": 10734.707099536212,
+      "requests": 5606,
+      "model_s_per_conversation": 1.6211696359186536
      },
      {
-      "ttft_p50_s": 0.30417667420312233,
-      "ttft_p95_s": 1.725654676796211,
-      "ttft_p99_s": 2.8856013036792856,
-      "reuse": 0.1256670699488416,
-      "slo_attainment": 0.9657214085384855,
+      "ttft_p50_s": 0.12870961987556528,
+      "ttft_p95_s": 0.6511963783800823,
+      "ttft_p99_s": 1.365114436952537,
+      "reuse": 0.16935331208727278,
+      "slo_attainment": 0.9973511997507012,
       "admission_wait_p95_s": 0.0,
-      "cross_site_share": 0.008881271424119663,
-      "egress_usd_per_million_requests": 0.013312870052976005,
-      "prefill_tokens_per_request": 9838.391243377999,
-      "requests": 6418
+      "cross_site_share": 0.17996260517295107,
+      "egress_usd_per_million_requests": 0.2632549703957619,
+      "prefill_tokens_per_request": 9346.813804923651,
+      "requests": 6418,
+      "model_s_per_conversation": 1.5582375418351693
      }
     ]
    }
@@ -271,6 +289,7 @@
     "egress_usd_per_million_requests": 0.0,
     "prefill_tokens_per_request": 5424.687506030759,
     "requests": 11794.0,
+    "model_s_per_conversation": 0.8069309667856185,
     "windows": [
      {
       "ttft_p50_s": 0.07219084800000053,
@@ -282,7 +301,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 5779.683484183171,
-      "requests": 11159
+      "requests": 11159,
+      "model_s_per_conversation": 0.8155064118467135
      },
      {
       "ttft_p50_s": 0.07319347199998083,
@@ -294,7 +314,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 5069.691527878349,
-      "requests": 12429
+      "requests": 12429,
+      "model_s_per_conversation": 0.7983555217245235
      }
     ]
    },
@@ -309,6 +330,7 @@
     "egress_usd_per_million_requests": 0.0,
     "prefill_tokens_per_request": 4965.429729120207,
     "requests": 11794.0,
+    "model_s_per_conversation": 0.905627688168285,
     "windows": [
      {
       "ttft_p50_s": 0.08945234532593077,
@@ -320,7 +342,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 5326.41276100009,
-      "requests": 11159
+      "requests": 11159,
+      "model_s_per_conversation": 0.9356563789376757
      },
      {
       "ttft_p50_s": 0.08139416996086857,
@@ -332,45 +355,49 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 4604.446697240325,
-      "requests": 12429
+      "requests": 12429,
+      "model_s_per_conversation": 0.8755989973988941
      }
     ]
    },
    "humboldt": {
-    "ttft_p50_s": 0.06845617209374455,
-    "ttft_p95_s": 0.6788568471149243,
-    "ttft_p99_s": 1.4175080405585971,
-    "reuse": 0.4427125329198291,
-    "slo_attainment": 0.9974077331336264,
+    "ttft_p50_s": 0.04649881600004562,
+    "ttft_p95_s": 0.4476623413479235,
+    "ttft_p99_s": 1.0286975300049404,
+    "reuse": 0.4408390917300625,
+    "slo_attainment": 0.9994943661032392,
     "admission_wait_p95_s": 0.0,
-    "cross_site_share": 0.007375186155490257,
-    "egress_usd_per_million_requests": 0.016727463811565924,
-    "prefill_tokens_per_request": 4806.856712377761,
+    "cross_site_share": 0.04113587959428534,
+    "egress_usd_per_million_requests": 0.06356004029324415,
+    "prefill_tokens_per_request": 4823.860336821579,
     "requests": 11794.0,
+    "model_s_per_conversation": 0.6820604506753353,
     "windows": [
      {
-      "ttft_p50_s": 0.06426245618748772,
-      "ttft_p95_s": 0.6874023118205792,
-      "ttft_p99_s": 1.4967862419135896,
-      "reuse": 0.43148316117534347,
-      "slo_attainment": 0.996505063177704,
+      "ttft_p50_s": 0.04625030399998991,
+      "ttft_p95_s": 0.47082117029420606,
+      "ttft_p99_s": 1.1225167621886267,
+      "reuse": 0.4273115670523159,
+      "slo_attainment": 0.9995519311766288,
       "admission_wait_p95_s": 0.0,
-      "cross_site_share": 0.007348328703288825,
-      "egress_usd_per_million_requests": 0.018801397974728917,
-      "prefill_tokens_per_request": 5111.798548257012,
-      "requests": 11159
+      "cross_site_share": 0.04059503539743704,
+      "egress_usd_per_million_requests": 0.06886012725154583,
+      "prefill_tokens_per_request": 5149.307285599068,
+      "requests": 11159,
+      "model_s_per_conversation": 0.6869520864468551
      },
      {
-      "ttft_p50_s": 0.07264988800000138,
-      "ttft_p95_s": 0.6703113824092695,
-      "ttft_p99_s": 1.338229839203605,
-      "reuse": 0.4539419046643147,
-      "slo_attainment": 0.9983104030895487,
+      "ttft_p50_s": 0.04674732800010133,
+      "ttft_p95_s": 0.4245035124016409,
+      "ttft_p99_s": 0.934878297821254,
+      "reuse": 0.4543666164078092,
+      "slo_attainment": 0.9994368010298496,
       "admission_wait_p95_s": 0.0,
-      "cross_site_share": 0.007402043607691689,
-      "egress_usd_per_million_requests": 0.014653529648402929,
-      "prefill_tokens_per_request": 4501.914876498511,
-      "requests": 12429
+      "cross_site_share": 0.04167672379113364,
+      "egress_usd_per_million_requests": 0.05825995333494247,
+      "prefill_tokens_per_request": 4498.41338804409,
+      "requests": 12429,
+      "model_s_per_conversation": 0.6771688149038154
      }
     ]
    }
@@ -395,6 +422,7 @@
     "egress_usd_per_million_requests": 0.0,
     "prefill_tokens_per_request": 5444.595409555994,
     "requests": 11794.0,
+    "model_s_per_conversation": 1.012793891182061,
     "windows": [
      {
       "ttft_p50_s": 0.13334970173436977,
@@ -406,7 +434,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 5797.439913970786,
-      "requests": 11159
+      "requests": 11159,
+      "model_s_per_conversation": 1.0307881080305057
      },
      {
       "ttft_p50_s": 0.12782029667178085,
@@ -418,7 +447,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 5091.750905141202,
-      "requests": 12429
+      "requests": 12429,
+      "model_s_per_conversation": 0.9947996743336164
      }
     ]
    },
@@ -433,6 +463,7 @@
     "egress_usd_per_million_requests": 0.0,
     "prefill_tokens_per_request": 4937.753327805962,
     "requests": 11794.0,
+    "model_s_per_conversation": 1.1861879658533843,
     "windows": [
      {
       "ttft_p50_s": 0.15061724799991316,
@@ -444,7 +475,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 5276.538757953222,
-      "requests": 11159
+      "requests": 11159,
+      "model_s_per_conversation": 1.2169459083871708
      },
      {
       "ttft_p50_s": 0.13569165414869622,
@@ -456,45 +488,49 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 4598.967897658701,
-      "requests": 12429
+      "requests": 12429,
+      "model_s_per_conversation": 1.1554300233195975
      }
     ]
    },
    "humboldt": {
-    "ttft_p50_s": 0.11511860475425328,
-    "ttft_p95_s": 0.9493908128635019,
-    "ttft_p99_s": 1.7382608871563345,
-    "reuse": 0.43175521654526605,
-    "slo_attainment": 0.9946372157002594,
+    "ttft_p50_s": 0.07153564800003187,
+    "ttft_p95_s": 0.4409392499783159,
+    "ttft_p99_s": 1.0223278701601637,
+    "reuse": 0.44554692973543597,
+    "slo_attainment": 0.9994093307230341,
     "admission_wait_p95_s": 0.0,
-    "cross_site_share": 0.003280729714596995,
-    "egress_usd_per_million_requests": 0.006395411636527234,
-    "prefill_tokens_per_request": 4901.620984058347,
+    "cross_site_share": 0.1099740026351739,
+    "egress_usd_per_million_requests": 0.13914668040037806,
+    "prefill_tokens_per_request": 4782.814080595761,
     "requests": 11794.0,
+    "model_s_per_conversation": 0.6990870881170066,
     "windows": [
      {
-      "ttft_p50_s": 0.11578429978978966,
-      "ttft_p95_s": 0.9757045286327989,
-      "ttft_p99_s": 1.8049629438154764,
-      "reuse": 0.4196292001382877,
-      "slo_attainment": 0.9934581951787794,
+      "ttft_p50_s": 0.0709332479999839,
+      "ttft_p95_s": 0.46505454894413323,
+      "ttft_p99_s": 1.1219995899431576,
+      "reuse": 0.43328957624513154,
+      "slo_attainment": 0.9994623174119545,
       "admission_wait_p95_s": 0.0,
-      "cross_site_share": 0.003584550586970159,
-      "egress_usd_per_million_requests": 0.00843233264629447,
-      "prefill_tokens_per_request": 5218.383009230218,
-      "requests": 11159
+      "cross_site_share": 0.10923917913791559,
+      "egress_usd_per_million_requests": 0.14459554440362038,
+      "prefill_tokens_per_request": 5095.556232637333,
+      "requests": 11159,
+      "model_s_per_conversation": 0.7052857158406101
      },
      {
-      "ttft_p50_s": 0.11445290971871691,
-      "ttft_p95_s": 0.9230770970942049,
-      "ttft_p99_s": 1.6715588304971927,
-      "reuse": 0.44388123295224435,
-      "slo_attainment": 0.9958162362217394,
+      "ttft_p50_s": 0.07213804800007984,
+      "ttft_p95_s": 0.41682395101249864,
+      "ttft_p99_s": 0.9226561503771697,
+      "reuse": 0.45780428322574035,
+      "slo_attainment": 0.9993563440341138,
       "admission_wait_p95_s": 0.0,
-      "cross_site_share": 0.0029769088422238314,
-      "egress_usd_per_million_requests": 0.004358490626759997,
-      "prefill_tokens_per_request": 4584.858958886475,
-      "requests": 12429
+      "cross_site_share": 0.11070882613243221,
+      "egress_usd_per_million_requests": 0.13369781639713574,
+      "prefill_tokens_per_request": 4470.071928554188,
+      "requests": 12429,
+      "model_s_per_conversation": 0.692888460393403
      }
     ]
    }
@@ -519,6 +555,7 @@
     "egress_usd_per_million_requests": 0.0,
     "prefill_tokens_per_request": 14065.672174703248,
     "requests": 9468.0,
+    "model_s_per_conversation": 64.91277466123852,
     "windows": [
      {
       "ttft_p50_s": 0.04288785509759055,
@@ -530,7 +567,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 14510.465290427039,
-      "requests": 9882
+      "requests": 9882,
+      "model_s_per_conversation": 66.96096001756156
      },
      {
       "ttft_p50_s": 0.037463767722827473,
@@ -542,7 +580,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 13620.879058979457,
-      "requests": 9054
+      "requests": 9054,
+      "model_s_per_conversation": 62.86458930491546
      }
     ]
    },
@@ -557,6 +596,7 @@
     "egress_usd_per_million_requests": 0.0,
     "prefill_tokens_per_request": 4836.799520323917,
     "requests": 9468.0,
+    "model_s_per_conversation": 61.10286987099959,
     "windows": [
      {
       "ttft_p50_s": 0.028206879999977445,
@@ -568,7 +608,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 4960.100586925723,
-      "requests": 9882
+      "requests": 9882,
+      "model_s_per_conversation": 63.30462954060229
      },
      {
       "ttft_p50_s": 0.02644042399993623,
@@ -580,45 +621,49 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 4713.498453722112,
-      "requests": 9054
+      "requests": 9054,
+      "model_s_per_conversation": 58.90111020139689
      }
     ]
    },
    "humboldt": {
-    "ttft_p50_s": 0.027570936000217785,
-    "ttft_p95_s": 0.3570083036060302,
-    "ttft_p99_s": 1.7459984673374738,
-    "reuse": 0.9218445528776626,
-    "slo_attainment": 0.9922935570145208,
+    "ttft_p50_s": 0.02763986800014453,
+    "ttft_p95_s": 0.299734851530058,
+    "ttft_p99_s": 1.6809124594152354,
+    "reuse": 0.9248000287669047,
+    "slo_attainment": 0.9922611668583923,
     "admission_wait_p95_s": 0.0,
-    "cross_site_share": 0.0028519431880685126,
-    "egress_usd_per_million_requests": 0.017893339650419685,
-    "prefill_tokens_per_request": 5147.594194497054,
+    "cross_site_share": 0.012536599870519848,
+    "egress_usd_per_million_requests": 0.0417819199033687,
+    "prefill_tokens_per_request": 4948.243751918764,
     "requests": 9468.0,
+    "model_s_per_conversation": 59.05128844635284,
     "windows": [
      {
-      "ttft_p50_s": 0.02844073600034949,
-      "ttft_p95_s": 0.35773143605157076,
-      "ttft_p99_s": 1.7705511842536021,
-      "reuse": 0.9246028195097797,
-      "slo_attainment": 0.9922080550495851,
+      "ttft_p50_s": 0.028547616000188895,
+      "ttft_p95_s": 0.2784857640858661,
+      "ttft_p99_s": 1.6121733262500773,
+      "reuse": 0.9289879554621729,
+      "slo_attainment": 0.992916413681441,
       "admission_wait_p95_s": 0.0,
-      "cross_site_share": 0.005262092693786683,
-      "egress_usd_per_million_requests": 0.03479532078526614,
-      "prefill_tokens_per_request": 5204.70208459826,
-      "requests": 9882
+      "cross_site_share": 0.01568508399109492,
+      "egress_usd_per_million_requests": 0.05566245699251164,
+      "prefill_tokens_per_request": 4901.994130742764,
+      "requests": 9882,
+      "model_s_per_conversation": 60.807848906238206
      },
      {
-      "ttft_p50_s": 0.02670113600008608,
-      "ttft_p95_s": 0.35628517116048963,
-      "ttft_p99_s": 1.7214457504213454,
-      "reuse": 0.9190862862455454,
-      "slo_attainment": 0.9923790589794566,
+      "ttft_p50_s": 0.026732120000100168,
+      "ttft_p95_s": 0.3209839389742499,
+      "ttft_p99_s": 1.7496515925803933,
+      "reuse": 0.9206121020716365,
+      "slo_attainment": 0.9916059200353435,
       "admission_wait_p95_s": 0.0,
-      "cross_site_share": 0.0004417936823503424,
-      "egress_usd_per_million_requests": 0.0009913585155732272,
-      "prefill_tokens_per_request": 5090.486304395848,
-      "requests": 9054
+      "cross_site_share": 0.009388115749944775,
+      "egress_usd_per_million_requests": 0.027901382814225755,
+      "prefill_tokens_per_request": 4994.493373094765,
+      "requests": 9054,
+      "model_s_per_conversation": 57.29472798646748
      }
     ]
    }
@@ -643,6 +688,7 @@
     "egress_usd_per_million_requests": 0.0,
     "prefill_tokens_per_request": 18086.90583809428,
     "requests": 9468.0,
+    "model_s_per_conversation": 97.48619392290689,
     "windows": [
      {
       "ttft_p50_s": 0.04972584964834914,
@@ -654,7 +700,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 19197.166767860755,
-      "requests": 9882
+      "requests": 9882,
+      "model_s_per_conversation": 97.82932785332675
      },
      {
       "ttft_p50_s": 0.04735363319175667,
@@ -666,7 +713,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 16976.64490832781,
-      "requests": 9054
+      "requests": 9054,
+      "model_s_per_conversation": 97.14305999248705
      }
     ]
    },
@@ -681,6 +729,7 @@
     "egress_usd_per_million_requests": 0.0,
     "prefill_tokens_per_request": 7351.7623287798,
     "requests": 9468.0,
+    "model_s_per_conversation": 82.78071506169564,
     "windows": [
      {
       "ttft_p50_s": 0.02926619200084224,
@@ -692,7 +741,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 6691.0926937866825,
-      "requests": 9882
+      "requests": 9882,
+      "model_s_per_conversation": 79.19167183377559
      },
      {
       "ttft_p50_s": 0.030348400000003495,
@@ -704,45 +754,49 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 8012.431963772918,
-      "requests": 9054
+      "requests": 9054,
+      "model_s_per_conversation": 86.36975828961569
      }
     ]
    },
    "humboldt": {
-    "ttft_p50_s": 0.03198362838303649,
-    "ttft_p95_s": 0.7531855054181544,
-    "ttft_p99_s": 2.635810153078949,
-    "reuse": 0.8879331467325371,
-    "slo_attainment": 0.9850653214894,
+    "ttft_p50_s": 0.032517900000072944,
+    "ttft_p95_s": 0.4556327837577849,
+    "ttft_p99_s": 1.921471765976373,
+    "reuse": 0.9133076477741533,
+    "slo_attainment": 0.9904853413419503,
     "admission_wait_p95_s": 0.0,
-    "cross_site_share": 0.06511105397568043,
-    "egress_usd_per_million_requests": 0.28539921474190677,
-    "prefill_tokens_per_request": 7377.604204463565,
+    "cross_site_share": 0.13040246680210177,
+    "egress_usd_per_million_requests": 0.7178120989988022,
+    "prefill_tokens_per_request": 5711.293808591479,
     "requests": 9468.0,
+    "model_s_per_conversation": 63.26187287449058,
     "windows": [
      {
-      "ttft_p50_s": 0.030297704000015302,
-      "ttft_p95_s": 0.7605252273130277,
-      "ttft_p99_s": 2.492274411238757,
-      "reuse": 0.8930373462339815,
-      "slo_attainment": 0.9860352155434122,
+      "ttft_p50_s": 0.03364271199998348,
+      "ttft_p95_s": 0.4623300298472548,
+      "ttft_p99_s": 1.8856679492402222,
+      "reuse": 0.9159000978378926,
+      "slo_attainment": 0.9906901436956081,
       "admission_wait_p95_s": 0.0,
-      "cross_site_share": 0.0301558388990083,
-      "egress_usd_per_million_requests": 0.16392876745598056,
-      "prefill_tokens_per_request": 7383.681238615665,
-      "requests": 9882
+      "cross_site_share": 0.1493624772313297,
+      "egress_usd_per_million_requests": 0.7895151103015583,
+      "prefill_tokens_per_request": 5805.454968629832,
+      "requests": 9882,
+      "model_s_per_conversation": 65.20217417059382
      },
      {
-      "ttft_p50_s": 0.03366955276605768,
-      "ttft_p95_s": 0.745845783523281,
-      "ttft_p99_s": 2.779345894919141,
-      "reuse": 0.8828289472310926,
-      "slo_attainment": 0.9840954274353877,
+      "ttft_p50_s": 0.03139308800016241,
+      "ttft_p95_s": 0.44893553766831495,
+      "ttft_p99_s": 1.9572755827125239,
+      "reuse": 0.9107151977104139,
+      "slo_attainment": 0.9902805389882925,
       "admission_wait_p95_s": 0.0,
-      "cross_site_share": 0.10006626905235255,
-      "egress_usd_per_million_requests": 0.406869662027833,
-      "prefill_tokens_per_request": 7371.527170311465,
-      "requests": 9054
+      "cross_site_share": 0.11144245637287387,
+      "egress_usd_per_million_requests": 0.6461090876960459,
+      "prefill_tokens_per_request": 5617.132648553125,
+      "requests": 9054,
+      "model_s_per_conversation": 61.321571578387335
      }
     ]
    }
@@ -780,6 +834,7 @@
     "egress_usd_per_million_requests": 0.0,
     "prefill_tokens_per_request": 18086.90583809428,
     "requests": 9468.0,
+    "model_s_per_conversation": 97.48619392290689,
     "windows": [
      {
       "ttft_p50_s": 0.04972584964834914,
@@ -791,7 +846,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 19197.166767860755,
-      "requests": 9882
+      "requests": 9882,
+      "model_s_per_conversation": 97.82932785332675
      },
      {
       "ttft_p50_s": 0.04735363319175667,
@@ -803,7 +859,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 16976.64490832781,
-      "requests": 9054
+      "requests": 9054,
+      "model_s_per_conversation": 97.14305999248705
      }
     ]
    },
@@ -818,6 +875,7 @@
     "egress_usd_per_million_requests": 0.0,
     "prefill_tokens_per_request": 7351.7623287798,
     "requests": 9468.0,
+    "model_s_per_conversation": 82.78071506169564,
     "windows": [
      {
       "ttft_p50_s": 0.02926619200084224,
@@ -829,7 +887,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 6691.0926937866825,
-      "requests": 9882
+      "requests": 9882,
+      "model_s_per_conversation": 79.19167183377559
      },
      {
       "ttft_p50_s": 0.030348400000003495,
@@ -841,45 +900,49 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 8012.431963772918,
-      "requests": 9054
+      "requests": 9054,
+      "model_s_per_conversation": 86.36975828961569
      }
     ]
    },
    "humboldt": {
-    "ttft_p50_s": 0.030358160000148928,
-    "ttft_p95_s": 1.0053797408101939,
-    "ttft_p99_s": 2.9265542075091195,
-    "reuse": 0.8726490026055627,
-    "slo_attainment": 0.9787885719481935,
+    "ttft_p50_s": 0.02956275498879768,
+    "ttft_p95_s": 0.9448855911380999,
+    "ttft_p99_s": 2.981779168308969,
+    "reuse": 0.8896829044927745,
+    "slo_attainment": 0.9786275264824733,
     "admission_wait_p95_s": 0.0,
     "cross_site_share": 0.0,
     "egress_usd_per_million_requests": 0.0,
-    "prefill_tokens_per_request": 8341.773088749429,
+    "prefill_tokens_per_request": 7232.006749323931,
     "requests": 9468.0,
+    "model_s_per_conversation": 76.1941854349136,
     "windows": [
      {
-      "ttft_p50_s": 0.029639424000081818,
-      "ttft_p95_s": 0.8331461469500429,
-      "ttft_p99_s": 2.4938049906304567,
-      "reuse": 0.8921858380203759,
-      "slo_attainment": 0.9844161100991702,
+      "ttft_p50_s": 0.029238464000082787,
+      "ttft_p95_s": 0.7576954010226395,
+      "ttft_p99_s": 2.416314092129735,
+      "reuse": 0.9046477301531207,
+      "slo_attainment": 0.9843149160089051,
       "admission_wait_p95_s": 0.0,
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
-      "prefill_tokens_per_request": 7442.4612426634285,
-      "requests": 9882
+      "prefill_tokens_per_request": 6582.211090872293,
+      "requests": 9882,
+      "model_s_per_conversation": 72.31629881513848
      },
      {
-      "ttft_p50_s": 0.03107689600021604,
-      "ttft_p95_s": 1.177613334670345,
-      "ttft_p99_s": 3.359303424387783,
-      "reuse": 0.8531121671907494,
-      "slo_attainment": 0.9731610337972167,
+      "ttft_p50_s": 0.029887045977512572,
+      "ttft_p95_s": 1.1320757812535602,
+      "ttft_p99_s": 3.547244244488203,
+      "reuse": 0.8747180788324285,
+      "slo_attainment": 0.9729401369560415,
       "admission_wait_p95_s": 0.0,
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
-      "prefill_tokens_per_request": 9241.084934835431,
-      "requests": 9054
+      "prefill_tokens_per_request": 7881.802407775569,
+      "requests": 9054,
+      "model_s_per_conversation": 80.07207205468872
      }
     ]
    }
@@ -907,6 +970,7 @@
     "egress_usd_per_million_requests": 0.0,
     "prefill_tokens_per_request": 3243.812416434403,
     "requests": 9468.0,
+    "model_s_per_conversation": 57.29134158989184,
     "windows": [
      {
       "ttft_p50_s": 0.040043713684370236,
@@ -918,7 +982,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 3302.5770087026917,
-      "requests": 9882
+      "requests": 9882,
+      "model_s_per_conversation": 59.28845067411169
      },
      {
       "ttft_p50_s": 0.03577269160142396,
@@ -930,7 +995,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 3185.0478241661144,
-      "requests": 9054
+      "requests": 9054,
+      "model_s_per_conversation": 55.294232505672
      }
     ]
    },
@@ -945,6 +1011,7 @@
     "egress_usd_per_million_requests": 0.0,
     "prefill_tokens_per_request": 3243.812416434403,
     "requests": 9468.0,
+    "model_s_per_conversation": 59.786498592797074,
     "windows": [
      {
       "ttft_p50_s": 0.028045120000821044,
@@ -956,7 +1023,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 3302.5770087026917,
-      "requests": 9882
+      "requests": 9882,
+      "model_s_per_conversation": 61.45501365655228
      },
      {
       "ttft_p50_s": 0.026385655999969004,
@@ -968,45 +1036,49 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 3185.0478241661144,
-      "requests": 9054
+      "requests": 9054,
+      "model_s_per_conversation": 58.117983529041865
      }
     ]
    },
    "humboldt": {
-    "ttft_p50_s": 0.02730351200039627,
-    "ttft_p95_s": 0.1794685002402039,
-    "ttft_p99_s": 1.0875161335542474,
-    "reuse": 0.950765539333721,
-    "slo_attainment": 0.9958362554887232,
+    "ttft_p50_s": 0.02814004800019734,
+    "ttft_p95_s": 0.18695605494731052,
+    "ttft_p99_s": 1.0143812311888825,
+    "reuse": 0.9507120390375378,
+    "slo_attainment": 0.9961031222098697,
     "admission_wait_p95_s": 0.0,
-    "cross_site_share": 0.0,
-    "egress_usd_per_million_requests": 0.0,
-    "prefill_tokens_per_request": 3243.812416434403,
+    "cross_site_share": 0.06036750555159229,
+    "egress_usd_per_million_requests": 0.4955748836831269,
+    "prefill_tokens_per_request": 3247.233357696364,
     "requests": 9468.0,
+    "model_s_per_conversation": 58.7104723914908,
     "windows": [
      {
-      "ttft_p50_s": 0.028045120000821044,
-      "ttft_p95_s": 0.17929988889669576,
-      "ttft_p99_s": 1.1432988969477447,
-      "reuse": 0.9521576853467053,
-      "slo_attainment": 0.9956486541185995,
+      "ttft_p50_s": 0.029114144000218858,
+      "ttft_p95_s": 0.18697186087581907,
+      "ttft_p99_s": 1.0729235103035268,
+      "reuse": 0.9521396719512655,
+      "slo_attainment": 0.9958510422991297,
       "admission_wait_p95_s": 0.0,
-      "cross_site_share": 0.0,
-      "egress_usd_per_million_requests": 0.0,
-      "prefill_tokens_per_request": 3302.5770087026917,
-      "requests": 9882
+      "cross_site_share": 0.06263914187411455,
+      "egress_usd_per_million_requests": 0.6178754665047561,
+      "prefill_tokens_per_request": 3303.8204816838697,
+      "requests": 9882,
+      "model_s_per_conversation": 60.71641621541228
      },
      {
-      "ttft_p50_s": 0.026561903999971492,
-      "ttft_p95_s": 0.179637111583712,
-      "ttft_p99_s": 1.03173337016075,
-      "reuse": 0.9493733933207367,
-      "slo_attainment": 0.9960238568588469,
+      "ttft_p50_s": 0.02716595200017582,
+      "ttft_p95_s": 0.18694024901880196,
+      "ttft_p99_s": 0.9558389520742382,
+      "reuse": 0.94928440612381,
+      "slo_attainment": 0.9963552021206097,
       "admission_wait_p95_s": 0.0,
-      "cross_site_share": 0.0,
-      "egress_usd_per_million_requests": 0.0,
-      "prefill_tokens_per_request": 3185.0478241661144,
-      "requests": 9054
+      "cross_site_share": 0.05809586922907002,
+      "egress_usd_per_million_requests": 0.3732743008614977,
+      "prefill_tokens_per_request": 3190.646233708858,
+      "requests": 9054,
+      "model_s_per_conversation": 56.70452856756933
      }
     ]
    }
@@ -1034,6 +1106,7 @@
     "egress_usd_per_million_requests": 0.0,
     "prefill_tokens_per_request": 3243.812416434403,
     "requests": 9468.0,
+    "model_s_per_conversation": 64.39074096754192,
     "windows": [
      {
       "ttft_p50_s": 0.042435607140349024,
@@ -1045,7 +1118,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 3302.5770087026917,
-      "requests": 9882
+      "requests": 9882,
+      "model_s_per_conversation": 65.35043811257671
      },
      {
       "ttft_p50_s": 0.04138300178922327,
@@ -1057,7 +1131,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 3185.0478241661144,
-      "requests": 9054
+      "requests": 9054,
+      "model_s_per_conversation": 63.43104382250711
      }
     ]
    },
@@ -1072,6 +1147,7 @@
     "egress_usd_per_million_requests": 0.0,
     "prefill_tokens_per_request": 3243.812416434403,
     "requests": 9468.0,
+    "model_s_per_conversation": 67.07235331368216,
     "windows": [
      {
       "ttft_p50_s": 0.028346715471046082,
@@ -1083,7 +1159,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 3302.5770087026917,
-      "requests": 9882
+      "requests": 9882,
+      "model_s_per_conversation": 68.26178322528159
      },
      {
       "ttft_p50_s": 0.028836456000065482,
@@ -1095,45 +1172,49 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 3185.0478241661144,
-      "requests": 9054
+      "requests": 9054,
+      "model_s_per_conversation": 65.88292340208272
      }
     ]
    },
    "humboldt": {
-    "ttft_p50_s": 0.028786617858303942,
-    "ttft_p95_s": 0.2517955199919999,
-    "ttft_p99_s": 1.4293002277024178,
-    "reuse": 0.950765539333721,
-    "slo_attainment": 0.9939453543865324,
-    "admission_wait_p95_s": 0.07343157894740386,
-    "cross_site_share": 0.0,
-    "egress_usd_per_million_requests": 0.0,
-    "prefill_tokens_per_request": 3243.812416434403,
+    "ttft_p50_s": 0.031095891999972994,
+    "ttft_p95_s": 0.21470802915219678,
+    "ttft_p99_s": 1.0757912936436584,
+    "reuse": 0.9505507481890899,
+    "slo_attainment": 0.9962135706304573,
+    "admission_wait_p95_s": 0.03467789473683094,
+    "cross_site_share": 0.09102136824871455,
+    "egress_usd_per_million_requests": 0.4534563081016029,
+    "prefill_tokens_per_request": 3258.1267506275844,
     "requests": 9468.0,
+    "model_s_per_conversation": 61.87216955457939,
     "windows": [
      {
-      "ttft_p50_s": 0.02870641171638033,
-      "ttft_p95_s": 0.2360475566874974,
-      "ttft_p99_s": 1.507792454150726,
-      "reuse": 0.9521576853467053,
-      "slo_attainment": 0.9935235782230317,
-      "admission_wait_p95_s": 0.055915789473709766,
-      "cross_site_share": 0.0,
-      "egress_usd_per_million_requests": 0.0,
-      "prefill_tokens_per_request": 3302.5770087026917,
-      "requests": 9882
+      "ttft_p50_s": 0.030879111999909583,
+      "ttft_p95_s": 0.21967792296521885,
+      "ttft_p99_s": 1.1070777540938175,
+      "reuse": 0.9518957405546838,
+      "slo_attainment": 0.9958510422991297,
+      "admission_wait_p95_s": 0.032976842105293745,
+      "cross_site_share": 0.08186601902448896,
+      "egress_usd_per_million_requests": 0.35881619914996965,
+      "prefill_tokens_per_request": 3320.659178303987,
+      "requests": 9882,
+      "model_s_per_conversation": 63.4772185053599
      },
      {
-      "ttft_p50_s": 0.028866824000227553,
-      "ttft_p95_s": 0.26754348329650235,
-      "ttft_p99_s": 1.3508080012541097,
-      "reuse": 0.9493733933207367,
-      "slo_attainment": 0.9943671305500331,
-      "admission_wait_p95_s": 0.09094736842109796,
-      "cross_site_share": 0.0,
-      "egress_usd_per_million_requests": 0.0,
-      "prefill_tokens_per_request": 3185.0478241661144,
-      "requests": 9054
+      "ttft_p50_s": 0.0313126720000364,
+      "ttft_p95_s": 0.20973813533917474,
+      "ttft_p99_s": 1.0445048331934992,
+      "reuse": 0.949205755823496,
+      "slo_attainment": 0.9965760989617849,
+      "admission_wait_p95_s": 0.03637894736836813,
+      "cross_site_share": 0.10017671747294014,
+      "egress_usd_per_million_requests": 0.5480964170532362,
+      "prefill_tokens_per_request": 3195.5943229511818,
+      "requests": 9054,
+      "model_s_per_conversation": 60.26712060379889
      }
     ]
    }
@@ -1161,6 +1242,7 @@
     "egress_usd_per_million_requests": 0.0,
     "prefill_tokens_per_request": 8990.457433394771,
     "requests": 6012.0,
+    "model_s_per_conversation": 1.6406904785118916,
     "windows": [
      {
       "ttft_p50_s": 0.1658848943502146,
@@ -1172,7 +1254,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 9651.798787013913,
-      "requests": 5606
+      "requests": 5606,
+      "model_s_per_conversation": 1.6655241602524657
      },
      {
       "ttft_p50_s": 0.15471970300784324,
@@ -1184,7 +1267,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 8329.116079775631,
-      "requests": 6418
+      "requests": 6418,
+      "model_s_per_conversation": 1.6158567967713175
      }
     ]
    },
@@ -1199,6 +1283,7 @@
     "egress_usd_per_million_requests": 0.0,
     "prefill_tokens_per_request": 8990.457433394771,
     "requests": 6012.0,
+    "model_s_per_conversation": 1.9910427068502834,
     "windows": [
      {
       "ttft_p50_s": 0.31351242164145504,
@@ -1210,7 +1295,8 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 9651.798787013913,
-      "requests": 5606
+      "requests": 5606,
+      "model_s_per_conversation": 2.017800820897668
      },
      {
       "ttft_p50_s": 0.3018729231538241,
@@ -1222,45 +1308,49 @@
       "cross_site_share": 0.0,
       "egress_usd_per_million_requests": 0.0,
       "prefill_tokens_per_request": 8329.116079775631,
-      "requests": 6418
+      "requests": 6418,
+      "model_s_per_conversation": 1.9642845928028987
      }
     ]
    },
    "humboldt": {
-    "ttft_p50_s": 0.13542434792575853,
-    "ttft_p95_s": 0.8597205762583603,
-    "ttft_p99_s": 1.7410219435901633,
-    "reuse": 0.29125444889750385,
-    "slo_attainment": 0.993761025086975,
-    "admission_wait_p95_s": 0.026374736842101253,
-    "cross_site_share": 0.026412459072309005,
-    "egress_usd_per_million_requests": 0.06176084955719549,
-    "prefill_tokens_per_request": 8572.956065553011,
+    "ttft_p50_s": 0.10543427539062,
+    "ttft_p95_s": 0.600714082072564,
+    "ttft_p99_s": 1.307983677214915,
+    "reuse": 0.2877010296266274,
+    "slo_attainment": 0.9986970844464269,
+    "admission_wait_p95_s": 0.05322105263158505,
+    "cross_site_share": 0.08480038026301118,
+    "egress_usd_per_million_requests": 0.14425320020273877,
+    "prefill_tokens_per_request": 8613.78106685654,
     "requests": 6012.0,
+    "model_s_per_conversation": 1.4188452917867616,
     "windows": [
      {
-      "ttft_p50_s": 0.14170136647262643,
-      "ttft_p95_s": 0.8938071861309883,
-      "ttft_p99_s": 1.8381535813562304,
-      "reuse": 0.2891829350823411,
-      "slo_attainment": 0.9925080271138066,
-      "admission_wait_p95_s": 0.026947368421048168,
-      "cross_site_share": 0.028362468783446306,
-      "egress_usd_per_million_requests": 0.0720637745272922,
-      "prefill_tokens_per_request": 9194.094898323225,
-      "requests": 5606
+      "ttft_p50_s": 0.11045825200246873,
+      "ttft_p95_s": 0.6303067227232397,
+      "ttft_p99_s": 1.42835901613009,
+      "reuse": 0.2881838046876603,
+      "slo_attainment": 0.9991080984659294,
+      "admission_wait_p95_s": 0.059284210526300285,
+      "cross_site_share": 0.08312522297538352,
+      "egress_usd_per_million_requests": 0.14497723867285053,
+      "prefill_tokens_per_request": 9207.018194791295,
+      "requests": 5606,
+      "model_s_per_conversation": 1.4443360349103576
      },
      {
-      "ttft_p50_s": 0.12914732937889062,
-      "ttft_p95_s": 0.8256339663857323,
-      "ttft_p99_s": 1.6438903058240963,
-      "reuse": 0.29332596271266664,
-      "slo_attainment": 0.9950140230601433,
-      "admission_wait_p95_s": 0.025802105263154337,
-      "cross_site_share": 0.024462449361171704,
-      "egress_usd_per_million_requests": 0.05145792458709879,
-      "prefill_tokens_per_request": 7951.817232782799,
-      "requests": 6418
+      "ttft_p50_s": 0.10041029877877128,
+      "ttft_p95_s": 0.5711214414218884,
+      "ttft_p99_s": 1.1876083382997398,
+      "reuse": 0.2872182545655945,
+      "slo_attainment": 0.9982860704269243,
+      "admission_wait_p95_s": 0.04715789473686982,
+      "cross_site_share": 0.08647553755063883,
+      "egress_usd_per_million_requests": 0.143529161732627,
+      "prefill_tokens_per_request": 8020.543938921783,
+      "requests": 6418,
+      "model_s_per_conversation": 1.3933545486631653
      }
     ]
    }
@@ -1292,6 +1382,14 @@
     "admission_wait_p95_s": 0.0,
     "ttft_p99_s": 8.69540038743758
    },
+   "0.8": {
+    "admission_wait_p95_s": 0.9409945716974022,
+    "ttft_p99_s": 15.352837770690886
+   },
+   "0.9": {
+    "admission_wait_p95_s": 5.001367376732022,
+    "ttft_p99_s": 22.124590192193892
+   },
    "max_load_p99_under_2.5s": 0.2,
    "max_load_p99_under_3.0s": 0.4
   },
@@ -1320,37 +1418,53 @@
     "admission_wait_p95_s": 0.0,
     "ttft_p99_s": 4.848314126711248
    },
+   "0.8": {
+    "admission_wait_p95_s": 0.0,
+    "ttft_p99_s": 14.540349677049434
+   },
+   "0.9": {
+    "admission_wait_p95_s": 2.803575940437427,
+    "ttft_p99_s": 19.188436348592063
+   },
    "max_load_p99_under_2.5s": 0.5,
    "max_load_p99_under_3.0s": 0.6
   },
   "humboldt": {
    "0.2": {
     "admission_wait_p95_s": 0.0,
-    "ttft_p99_s": 1.3197183957393401
+    "ttft_p99_s": 1.3142983756790814
    },
    "0.3": {
     "admission_wait_p95_s": 0.0,
-    "ttft_p99_s": 1.67913524204657
+    "ttft_p99_s": 1.5259905775417018
    },
    "0.4": {
     "admission_wait_p95_s": 0.0,
-    "ttft_p99_s": 1.7459984673374738
+    "ttft_p99_s": 1.6809124594152354
    },
    "0.5": {
     "admission_wait_p95_s": 0.0,
-    "ttft_p99_s": 2.1227408607272844
+    "ttft_p99_s": 1.9573672186528934
    },
    "0.6": {
     "admission_wait_p95_s": 0.0,
-    "ttft_p99_s": 2.3312493758199784
+    "ttft_p99_s": 2.2739182939159868
    },
    "0.7": {
     "admission_wait_p95_s": 0.0,
-    "ttft_p99_s": 2.7645871139611806
+    "ttft_p99_s": 2.660629971961713
+   },
+   "0.8": {
+    "admission_wait_p95_s": 0.0,
+    "ttft_p99_s": 3.6431483843044967
+   },
+   "0.9": {
+    "admission_wait_p95_s": 0.0,
+    "ttft_p99_s": 6.399861589205164
    },
    "max_load_p99_under_2.5s": 0.6,
    "max_load_p99_under_3.0s": 0.7
   }
  },
- "runtime_s": 7
+ "runtime_s": 202
 }

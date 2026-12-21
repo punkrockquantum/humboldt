@@ -37,6 +37,10 @@ class Fleet:
     sites: dict                                   # {"london": 16, "virginia": 16}
     engine: EngineParams = field(default_factory=EngineParams)
     rtt_ms: dict = field(default_factory=lambda: dict(RTT_MS))
+    # What the router knows about prompt work queued on each GPU. "tracked": its own estimate, as the
+    # live gateway keeps it (tokens it believed uncached, held until the first token comes back).
+    # "exact": read from the engine, which no real engine reports today.
+    backlog_view: str = "tracked"
     block_tokens: int = 256                       # LMCache's default chunk size
     index_capacity_factor: float = 0.9
     cpu_cache_tokens: int = 0                     # per GPU, LMCache-style
@@ -71,6 +75,7 @@ class _Job:
     start_at: float = 0.0
     first_at: float = 0.0
     reused: int = 0
+    ticket: object = None
 
 
 def simulate(sessions: list[Session], policy_name: str, fleet: Fleet, ttft_slo_s: float = 2.0,
@@ -114,7 +119,8 @@ def simulate(sessions: list[Session], policy_name: str, fleet: Fleet, ttft_slo_s
         """Report engine state to the router and resize the GPU prefix cache to the memory left over."""
         e, st = engines[name], view.by_name[name]
         st.reported_waiting = len(e.waiting)
-        st.pending_prefill = sum(r.prefill_left for r in e.running if r.phase == "prefill") + sum(w[1] for w in e.waiting)
+        if fleet.backlog_view == "exact":
+            st.pending_prefill = sum(r.prefill_left for r in e.running if r.phase == "prefill") + sum(w[1] for w in e.waiting)
         st.kv_usage = min(1.0, e.active_kv() / ep.kv_tokens)
         free_blocks = max(1, int(ep.kv_tokens - e.active_kv()) // bt)
         truth.gpu[name].resize(max(free_blocks, 1))
@@ -127,6 +133,8 @@ def simulate(sessions: list[Session], policy_name: str, fleet: Fleet, ttft_slo_s
         for kind, job, t in events:
             if kind == "first_token":
                 job.first_at = t
+                if fleet.backlog_view == "tracked":
+                    view.by_name[name].first_token(job.ticket)
                 truth.store(name, job.blocks, job.chunks)
             else:
                 truth.store(name, job.reply_blocks, job.reply_chunks)
@@ -139,7 +147,7 @@ def simulate(sessions: list[Session], policy_name: str, fleet: Fleet, ttft_slo_s
                 ttft = job.first_at - job.sent_at + job.rtt_s / 2
                 res.records.append((job.sess.kind, job.sess.region, name, job.prompt_tokens, job.reused,
                                     ttft, t - job.sent_at + job.rtt_s / 2, job.start_at - job.arrive_at, job.cross_site,
-                                    job.sent_at, job.start_at, job.first_at, t))
+                                    job.sent_at, job.start_at, job.first_at, t, job.sess.sid))
                 nxt = job.turn + 1
                 if nxt < len(job.sess.turns):
                     push(t + job.rtt_s / 2 + job.sess.turns[job.turn].think_s, "send", (job.sess, nxt))
@@ -167,6 +175,7 @@ def simulate(sessions: list[Session], policy_name: str, fleet: Fleet, ttft_slo_s
             d = policy.choose(req, view)
             st = view.by_name[d.backend]
             st.inflight += 1
+            ticket = st.sent(max(1, ptoks - index.match(d.backend, blocks) * bt)) if fleet.backlog_view == "tracked" else None
             index.record(d.backend, blocks)
             if est is not None:
                 est.store(d.backend, blocks, chunks)
@@ -177,6 +186,7 @@ def simulate(sessions: list[Session], policy_name: str, fleet: Fleet, ttft_slo_s
                 res.cross_site_bytes += (ptoks + turn.output_tokens) * BYTES_PER_TOKEN
             job = _Job(sess, ti, blocks, chunks, ptoks, turn.output_tokens, now, rtt, d.backend,
                        reply_blocks, reply_chunks, cross)
+            job.ticket = ticket
             streams[sess.sid] = stream
             if fleet.blend:
                 chist[sess.sid] = chunks + reply_chunks
@@ -228,6 +238,8 @@ def summarise(res: Result, slo_s: float = 2.0, window: tuple | None = None) -> d
         "requests": len(recs),
         "ttft_p50_s": pct(ttft, 50), "ttft_p95_s": pct(ttft, 95), "ttft_p99_s": pct(ttft, 99),
         "e2e_p50_s": pct([r[6] for r in recs], 50),
+        # all model time in a conversation, waiting and generating; tool and thinking gaps excluded
+        "model_s_per_conversation": sum(r[6] for r in recs) / len({r[13] for r in recs}),
         "admission_wait_p95_s": pct([r[7] for r in recs], 95),
         "reuse": sum(r[4] for r in recs) / prompt,
         "prefill_tokens_per_request": res.prefill_tokens / len(recs),

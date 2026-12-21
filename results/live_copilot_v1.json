@@ -1,0 +1,64 @@
+{
+  "config": {
+    "gateway": "http://localhost:8000",
+    "mix": "mixed",
+    "trace": "copilot",
+    "load": 0.2,
+    "window": 0,
+    "rate": 1.0,
+    "duration": 600.0,
+    "stop_after": 600.0,
+    "time_scale": 0.2,
+    "policies": "geo_round_robin,geo_least_loaded,llmd,humboldt",
+    "model": "mock-model",
+    "seed": 11,
+    "out": "/tmp/claude-0/s/013830403542/scratchpad/demo/cmp_0.2.json"
+  },
+  "sessions": 93,
+  "policies": {
+    "geo_round_robin": {
+      "requests": 1034,
+      "errors": 0,
+      "ttft_p50_s": 0.10698668999964411,
+      "ttft_p95_s": 1.9416753749995905,
+      "ttft_p99_s": 4.583205958200138,
+      "e2e_p50_s": 0.8146914350004408,
+      "cache_hit_rate": 0.6886784232302109,
+      "router_overhead_p50_ms": 1.3827195001567816,
+      "router_overhead_p99_ms": 10.916635590058329
+    },
+    "geo_least_loaded": {
+      "requests": 1036,
+      "errors": 0,
+      "ttft_p50_s": 0.09648435500025698,
+      "ttft_p95_s": 1.5626360462502475,
+      "ttft_p99_s": 3.925282896250181,
+      "e2e_p50_s": 0.7141327549999232,
+      "cache_hit_rate": 0.7290079550067032,
+      "router_overhead_p50_ms": 1.4765835001071537,
+      "router_overhead_p99_ms": 10.167818300055847
+    },
+    "llmd": {
+      "requests": 1041,
+      "errors": 0,
+      "ttft_p50_s": 0.08708750499977214,
+      "ttft_p95_s": 0.8445490750000317,
+      "ttft_p99_s": 2.522073225999745,
+      "e2e_p50_s": 0.7054713700006232,
+      "cache_hit_rate": 0.8447937899006388,
+      "router_overhead_p50_ms": 1.5674310000122205,
+      "router_overhead_p99_ms": 10.975015199983309
+    },
+    "humboldt": {
+      "requests": 1045,
+      "errors": 0,
+      "ttft_p50_s": 0.09042378000003737,
+      "ttft_p95_s": 0.8832966330010095,
+      "ttft_p99_s": 3.055219234799637,
+      "e2e_p50_s": 0.6770448950010177,
+      "cache_hit_rate": 0.8401208805505558,
+      "router_overhead_p50_ms": 1.840709000134666,
+      "router_overhead_p99_ms": 12.756485799964114
+    }
+  }
+}

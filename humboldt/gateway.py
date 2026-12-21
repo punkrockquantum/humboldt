@@ -35,14 +35,14 @@ from dataclasses import asdict
 from .policy import BackendState, ClusterView, RouteRequest, make_policy, POLICIES
 from .prefix import PrefixIndex, approx_tokens, chain_hashes, messages_to_text
 from .stats import ArmStats, bootstrap_diff
+from .workflows import Workflows, key_of
 
 
 class Router:
     def __init__(self, cfg: GatewayConfig):
         self.cfg = cfg
         self.backend_cfg = {b.name: b for b in cfg.backends}
-        self.states = [BackendState(b.name, b.site, b.slots, b.prefill_tps, b.decode_tps,
-                                    cfg.block_tokens, b.tier, b.cost_per_hour) for b in cfg.backends]
+        self.states = [self._state_for(b) for b in cfg.backends]
         self.index = PrefixIndex({b.name: int(b.cache_tokens * cfg.index_capacity_factor) // cfg.block_tokens
                                   for b in cfg.backends})
         self.view = ClusterView(self.states, cfg.rtt_ms, self.index, self._build_tiers())
@@ -53,6 +53,7 @@ class Router:
         self.market: dict = {}
         from .rollout import Shadow
         self.shadow = Shadow()
+        self.workflows = Workflows()
         self.decisions: deque = deque(maxlen=500)
 
     def arm_for(self, session_key: str, override: str | None) -> str:
@@ -106,10 +107,10 @@ class Router:
         old = self.view.by_name.get(b.name)
         st = self._state_for(b)
         if old:
-            st.inflight, st.avg_service_s, st.healthy = old.inflight, old.avg_service_s, old.healthy
-            if st.pending_prefill is not None:
-                st.pending_prefill = old.pending_prefill or 0.0
-            self.states[self.states.index(old)] = st
+            # update in place: requests in flight hold this object and settle their counts on it
+            for f in ("site", "slots", "prefill_tps", "decode_tps", "block_tokens", "tier", "cost_per_hour"):
+                setattr(old, f, getattr(st, f))
+            old.pending_prefill = None if st.pending_prefill is None else float(sum(old.unread.values()))
             self.cfg.backends = [b if x.name == b.name else x for x in self.cfg.backends]
         else:
             self.states.append(st)
@@ -143,9 +144,11 @@ class Router:
         if self.view.tiers is not None:
             self.view.tiers.clear()
         self.arms.clear()
+        self.workflows.reset()
         self.decisions.clear()
         for s in self.states:
             s.inflight = 0
+            s.unread.clear()
             if s.pending_prefill is not None:
                 s.pending_prefill = 0.0
 
@@ -253,7 +256,39 @@ def create_app(cfg: GatewayConfig, auth: AuthStore | None = None) -> FastAPI:
     async def healthz():
         return {"ok": True, "backends": {s.name: s.healthy for s in router.states}}
 
-    @app.get("/v1/models")
+    def require_inference_key(request: Request) -> None:
+        """Optional client authentication for /v1. Fails closed if the variable is named but empty."""
+        if not cfg.inference_keys_env:
+            return
+        keys = [k.strip() for k in os.environ.get(cfg.inference_keys_env, "").split(",") if k.strip()]
+        if not keys:
+            raise HTTPException(503, f"No client keys are set in {cfg.inference_keys_env}.")
+        scheme, _, got = request.headers.get("authorization", "").partition(" ")
+        got = got.strip().encode() if scheme.lower() == "bearer" else b""
+        if not any([hmac.compare_digest(k.encode(), got) for k in keys]):
+            raise HTTPException(401, "Missing or unknown API key.", headers={"www-authenticate": "Bearer"})
+
+    client_guard = [Depends(require_inference_key)]
+
+    @app.post("/v1/workflows/complete", dependencies=client_guard)
+    async def complete_workflow(request: Request):
+        """The client says a workflow has ended, and optionally whether it succeeded."""
+        wid = request.headers.get("x-workflow-id")
+        if not wid:
+            raise HTTPException(400, "Send the X-Workflow-Id header.")
+        raw = await request.body()
+        try:
+            success = json.loads(raw).get("success") if raw else None
+        except (ValueError, AttributeError):
+            raise HTTPException(400, 'The body must be JSON such as {"success": true}.')
+        if success not in (True, False, None):
+            raise HTTPException(400, "success must be true or false.")
+        done = router.workflows.complete(key_of(wid), success, time.perf_counter(), router.arms, cfg.time_scale)
+        if done is None:
+            raise HTTPException(404, "No open workflow with this ID.")
+        return done
+
+    @app.get("/v1/models", dependencies=client_guard)
     async def models(request: Request):
         for st in router.view.healthy():
             b = router.backend_cfg[st.name]
@@ -264,7 +299,7 @@ def create_app(cfg: GatewayConfig, auth: AuthStore | None = None) -> FastAPI:
                 continue
         raise HTTPException(503, "no healthy backend")
 
-    @app.post("/v1/chat/completions")
+    @app.post("/v1/chat/completions", dependencies=client_guard)
     async def chat(request: Request):
         t_in = time.perf_counter()
         body = await request.json()
@@ -277,7 +312,11 @@ def create_app(cfg: GatewayConfig, auth: AuthStore | None = None) -> FastAPI:
         ptoks = approx_tokens(text)
         region = request.headers.get("x-client-region", cfg.default_region)
         skey = _session_key(request.headers, hashes, text)
-        arm = router.arm_for(skey, request.headers.get("x-humboldt-policy"))
+        wid = request.headers.get("x-workflow-id")
+        group = key_of(wid) if wid else skey      # what stays on one side of a split, and one unit in the statistics
+        arm = router.arm_for(group, request.headers.get("x-humboldt-policy"))
+        if wid:
+            router.workflows.start_call(group, arm, t_in)
         policy = router.policies[arm]
         req = RouteRequest(region, ptoks, hashes, skey, body.get("max_tokens") or 256, chunks)
         shadow_on = bool(cfg.rollout) and cfg.rollout.get("mode") == "shadow" and not request.headers.get("x-humboldt-policy")
@@ -306,8 +345,7 @@ def create_app(cfg: GatewayConfig, auth: AuthStore | None = None) -> FastAPI:
                 out_body.setdefault("stream_options", {"include_usage": True})
             headers = {**_auth(b, cfg), "x-client-region": region, "content-type": "application/json"}
             st.inflight += 1
-            backlog = max(1, ptoks - router.view.index.match(d.backend, hashes) * cfg.block_tokens)
-            _add_backlog(st, backlog)
+            ticket = st.sent(max(1, ptoks - router.view.index.match(d.backend, hashes) * cfg.block_tokens))
             router.record(d.backend, hashes, chunks)
             overhead_ms = (time.perf_counter() - t_in) * 1000
             try:
@@ -319,7 +357,7 @@ def create_app(cfg: GatewayConfig, auth: AuthStore | None = None) -> FastAPI:
                     raise httpx.HTTPStatusError("upstream 5xx", request=upstream, response=resp)
             except httpx.HTTPError as e:
                 st.inflight -= 1
-                _add_backlog(st, -backlog)
+                st.first_token(ticket)
                 st.healthy = False
                 last_err = e
                 router.stats(arm).errors += 1
@@ -330,8 +368,8 @@ def create_app(cfg: GatewayConfig, auth: AuthStore | None = None) -> FastAPI:
                                      "est_ttft_s": d.est_ttft_s, "est_cached_tokens": d.est_cached_tokens,
                                      "scores": d.scores})
             resp_headers = {"x-humboldt-backend": d.backend, "x-humboldt-policy": arm}
-            ctx = dict(t_in=t_in, st=st, arm=arm, skey=skey, hashes=hashes, text=text, ptoks=ptoks,
-                       overhead_ms=overhead_ms, backend=d.backend, backlog=backlog)
+            ctx = dict(t_in=t_in, st=st, arm=arm, skey=group, hashes=hashes, text=text, ptoks=ptoks,
+                       overhead_ms=overhead_ms, backend=d.backend, ticket=ticket)
             if stream:
                 return StreamingResponse(_relay_stream(router, resp, ctx), status_code=resp.status_code,
                                          media_type="text/event-stream", headers=resp_headers)
@@ -353,10 +391,11 @@ def create_app(cfg: GatewayConfig, auth: AuthStore | None = None) -> FastAPI:
     async def stats():
         arms = {k: v.summary() for k, v in router.arms.items()}
         out = {"arms": arms, "backends": [{"name": s.name, "site": s.site, "tier": s.tier,
-                                           "healthy": s.healthy, "inflight": s.inflight,
+                                           "healthy": s.healthy, "inflight": s.inflight, "unread_prompt_tokens": s.pending_prefill,
                                            "reported_waiting": s.reported_waiting,
                                            "avg_service_s": round(s.avg_service_s, 3)}
                                           for s in router.states]}
+        out["workflows"] = router.workflows.summary(router.arms, sum(b.cost_per_hour for b in cfg.backends), cfg.time_scale)
         ab = cfg.ab_test
         if ab.enabled and cfg.policy in router.arms and ab.control_policy in router.arms:
             out["ab_ttft_p95_change"] = bootstrap_diff(list(router.arms[ab.control_policy].ttft),
@@ -668,7 +707,7 @@ def _mount_console(app: FastAPI, router: Router):
     async def put_pilot(request: Request):
         b = await request.json()
         if b.get("metric") not in RO.METRICS:
-            raise HTTPException(400, "Metric must be ttft_p50, ttft_p95 or ttft_p99.")
+            raise HTTPException(400, "Metric must be one of: " + ", ".join(RO.METRICS) + ".")
         cfg.pilot = {"customer": str(b.get("customer", ""))[:120], "metric": b["metric"],
                      "target_improvement_pct": max(1.0, min(90.0, float(b.get("target_improvement_pct", 20)))),
                      "min_requests": max(500, int(b.get("min_requests", 5000))),
@@ -711,7 +750,8 @@ def _mount_console(app: FastAPI, router: Router):
             "admin_account": {"configured": auth.configured, "password_hash": "PBKDF2-SHA256, 600,000 iterations",
                               "file_mode": mode(ap)},
             "sessions": "HttpOnly, SameSite=Strict cookies; 12-hour idle expiry",
-            "inference_endpoint_auth": "not yet: keep /v1 on a private network or behind your API gateway",
+            "inference_endpoint_auth": (f"client API key required (keys read from {cfg.inference_keys_env})" if cfg.inference_keys_env
+                                        else "off: set inference_keys_env, or keep /v1 on a private network"),
         }
 
     # ---- live market data
@@ -822,14 +862,9 @@ def _auth(b, cfg) -> dict:
     return {"authorization": f"Bearer {key}"} if key else {}
 
 
-def _add_backlog(st: BackendState, tokens: float) -> None:
-    if st.pending_prefill is not None:
-        st.pending_prefill = max(0.0, st.pending_prefill + tokens)
-
-
 def _finish(router: Router, ctx: dict, ttft: float, e2e: float, content: str, usage):
     st = ctx["st"]
-    _add_backlog(st, -ctx.pop("backlog", 0))
+    st.first_token(ctx["ticket"])
     ttft, e2e = ttft / router.cfg.time_scale, e2e / router.cfg.time_scale   # demos run faster than real time
     st.inflight = max(0, st.inflight - 1)
     st.observe_service(max(0.0, e2e))
@@ -860,7 +895,7 @@ async def _relay_stream(router: Router, resp: httpx.Response, ctx: dict):
         async for chunk in resp.aiter_raw():
             if ttft is None:
                 ttft = time.perf_counter() - ctx["t_in"]
-                _add_backlog(ctx["st"], -ctx.pop("backlog", 0))    # its prompt is processed
+                ctx["st"].first_token(ctx["ticket"])
             yield chunk
             buf += chunk
             while b"\n" in buf:

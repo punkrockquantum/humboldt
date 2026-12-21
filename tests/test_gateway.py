@@ -131,3 +131,63 @@ def test_shadow_mode_routes_the_current_way_and_records_humboldt(stack):
     assert ro["shadow"]["requests"] >= 8
     assert ro["arms"]["round_robin"]["requests"] >= 8          # all real traffic went the current way
     httpx.put(stack + "/humboldt/rollout", headers=ADMIN, json={"mode": "full"})
+
+
+def test_workflows_and_client_keys():
+    os.environ["HUMBOLDT_TEST_KEYS"] = "key-a, key-b"
+    port, gw_port = _port(), _port()
+    servers = [_serve(mock.create_app("w0", "london", time_scale=0.05), port)]
+    cfg = GatewayConfig(backends=[BackendConfig("w0", f"http://127.0.0.1:{port}", "london", cost_per_hour=2.0)],
+                        scrape_interval_s=0, admin_token_env="HUMBOLDT_TEST_TOKEN", inference_keys_env="HUMBOLDT_TEST_KEYS")
+    os.environ["HUMBOLDT_TEST_TOKEN"] = TOKEN
+    servers.append(_serve(gateway.create_app(cfg), gw_port))
+    gw = f"http://127.0.0.1:{gw_port}"
+    body = {"model": "m", "messages": [{"role": "user", "content": "hello"}], "max_tokens": 8}
+    try:
+        for h in ({}, {"authorization": "Bearer nope"}, {"authorization": "Basic key-a"}):
+            assert httpx.post(gw + "/v1/chat/completions", json=body, headers=h).status_code == 401
+        assert httpx.get(gw + "/v1/models").status_code == 401
+        h = {"authorization": "Bearer key-b", "x-workflow-id": "task-secret-name"}
+        for agent in ("planner", "coder"):                    # two agents, one workflow
+            assert httpx.post(gw + "/v1/chat/completions", json=body, headers={**h, "x-session-id": agent}).status_code == 200
+        assert httpx.post(gw + "/v1/workflows/complete", headers=h, json={"success": "yes"}).status_code == 400
+        r = httpx.post(gw + "/v1/workflows/complete", headers=h, json={"success": True})
+        assert r.json()["calls"] == 2 and r.json()["seconds"] > 0
+        assert httpx.post(gw + "/v1/workflows/complete", headers=h, json={"success": True}).status_code == 404
+        st = httpx.get(gw + "/humboldt/stats", headers=ADMIN)
+        assert "task-secret-name" not in st.text
+        w = st.json()["workflows"]
+        assert w["arms"]["humboldt"]["succeeded"] == 1 and w["fleet_usd_per_successful_workflow"] > 0
+        os.environ["HUMBOLDT_TEST_KEYS"] = ""                 # misconfigured: refuse, do not open up
+        assert httpx.post(gw + "/v1/chat/completions", json=body, headers=h).status_code == 503
+    finally:
+        for s in servers:
+            s.should_exit = True
+
+
+def test_gateway_sees_a_long_prompt_queued_on_a_server_from_the_config():
+    """A short request must not queue behind a huge prompt when another server is free."""
+    ports, gw_port = [_port(), _port()], _port()
+    servers = [_serve(mock.create_app(f"q{i}", "london", time_scale=1.0), p) for i, p in enumerate(ports)]
+    cfg = GatewayConfig(backends=[BackendConfig(f"q{i}", f"http://127.0.0.1:{p}", "london", slots=256, prefill_tps=71_000,
+                                                cache_tokens=900_000) for i, p in enumerate(ports)],
+                        scrape_interval_s=0, admin_token_env="HUMBOLDT_TEST_TOKEN")
+    os.environ["HUMBOLDT_TEST_TOKEN"] = TOKEN
+    servers.append(_serve(gateway.create_app(cfg), gw_port))
+    gw = f"http://127.0.0.1:{gw_port}"
+    unread = lambda: {b["name"]: b["unread_prompt_tokens"] for b in httpx.get(gw + "/humboldt/stats", headers=ADMIN).json()["backends"]}
+    try:
+        start = "shared start " * 700
+        big = [{"role": "user", "content": start + "x" * 800_000}]
+        t = threading.Thread(target=_chat, args=(gw, big, "big", True)); t.start()
+        time.sleep(0.5)
+        busy = max(unread().items(), key=lambda kv: kv[1])
+        assert busy[1] > 150_000                                           # about 3 s of reading, visible to the router
+        t0 = time.time()                                                   # same start, so the busy server looks warmer
+        other, _ = _chat(gw, [{"role": "user", "content": start + "short"}], "short", stream=True)
+        assert other != busy[0] and time.time() - t0 < 1.5
+        t.join()
+        assert set(unread().values()) == {0.0}
+    finally:
+        for s in servers:
+            s.should_exit = True

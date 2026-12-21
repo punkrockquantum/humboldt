@@ -54,6 +54,7 @@ class GatewayConfig:
     request_timeout_s: float = 300.0
     max_retries: int = 2
     time_scale: float = 1.0                         # demos only: mocks running faster than real time
+    inference_keys_env: str | None = None           # if set, /v1 calls need one of the comma-separated keys in this variable
     admin_token_env: str | None = None              # if set, console/admin calls need this token
     config_path: str | None = None                  # where console changes are saved
     credentials: dict = field(default_factory=dict, repr=False)   # id -> {name, provider, key, added}

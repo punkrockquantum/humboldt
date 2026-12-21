@@ -27,8 +27,8 @@ A short schedule to attach to a pilot order form. It fixes, before the pilot sta
 
 ## 4. Success criteria
 
-- **Measure:** ___ (p99 / p95 / median) time to first token, measured at the gateway for every request.
-- **Control group:** the customer's current routing (___), running at the same time on the same servers, split by session.
+- **Measure:** ___, taken at the gateway. One of: p99, p95 or median time to first token; mean full response time (waiting plus generating); or median workflow completion time (only if the customer's application sends a workflow ID and reports when each workflow ends).
+- **Control group:** the customer's current routing (___), running at the same time on the same servers, split by workflow where the application sends a workflow ID, otherwise by session.
 - **Target:** at least ___% (e.g. 20%) better than the control group.
 - **Minimum evidence:** ___ requests per side (e.g. 5,000), from at least 30 conversations per side.
 - **Decision rule:** the target is met if the measured improvement reaches the target and the whole 95% confidence range (400 bootstrap resamples of whole conversations, because calls within one conversation are not independent) is an improvement. It is not met if the 95% range excludes the target. Otherwise collection continues until the end date, and the result at the end date stands.

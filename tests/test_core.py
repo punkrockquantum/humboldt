@@ -231,3 +231,53 @@ def test_pilot_range_accounts_for_conversations():
     naive = bootstrap_diff(flat(a), flat(b), p=95, n=300)
     clus = cluster_bootstrap_diff(a, b, p=95, n=300)
     assert (clus["ci_high"] - clus["ci_low"]) > 1.5 * (naive["ci95_high"] - naive["ci95_low"])
+
+
+def _cached_view(states, cached):
+    from humboldt.policy import ClusterView
+    from humboldt.prefix import PrefixIndex
+    idx = PrefixIndex({s.name: 10_000 for s in states})
+    for name, blocks in cached.items():
+        idx.record(name, blocks)
+    return ClusterView(states, {("london", "london"): 1.0}, idx, None)
+
+
+def test_humboldt_counts_the_delay_it_causes_others():
+    from humboldt.policy import BackendState, Humboldt, RouteRequest
+    busy, idle = (BackendState(n, "london", slots=256, prefill_tps=50_000, inflight=i) for n, i in (("busy", 40), ("idle", 0)))
+    busy.pending_prefill = idle.pending_prefill = 0.0
+    blocks = [f"b{i}" for i in range(100)]
+    req = RouteRequest("london", 6400, blocks, "s", 100, ())
+    # half is cached on the busy server: quickest for this caller, but 40 others would wait while it reads the rest
+    cached = {"busy": blocks[:60]}
+    assert Humboldt(delay_weight=0, load_weight=0).choose(req, _cached_view([busy, idle], cached)).backend == "busy"
+    d = Humboldt().choose(req, _cached_view([busy, idle], cached))
+    assert d.backend == "idle" and abs(d.est_ttft_s - (0.001 + 6400 / 50_000)) < 1e-3   # reports the plain estimate
+
+
+def test_cold_conversations_are_spread():
+    from humboldt.policy import BackendState, Humboldt, RouteRequest
+    st = [BackendState(f"g{i}", "london", slots=256, prefill_tps=50_000) for i in range(4)]
+    p, v = Humboldt(), _cached_view(st, {})
+    got = [p.choose(RouteRequest("london", 640, [f"{k}-{i}" for i in range(10)], f"s{k}", 10, ()), v).backend for k in range(8)]
+    assert sorted(got[:4]) == sorted(got[4:]) == ["g0", "g1", "g2", "g3"]
+
+
+def test_pilot_measures_whole_workflows():
+    from humboldt.config import GatewayConfig
+    from humboldt import rollout as RO
+    from humboldt.stats import ArmStats
+    import random
+    rng, arms = random.Random(2), {}
+    for name, k in (("humboldt", 0.6), ("geo_round_robin", 1.0)):
+        a = arms[name] = ArmStats()
+        for i in range(600):
+            a.add(0.1, rng.uniform(1, 3) * k, 0.5, 100, 0, f"c{i // 6}")
+    cfg = GatewayConfig(backends=[], rollout={"mode": "split"}, pilot={"metric": "response_mean", "target_improvement_pct": 20, "min_requests": 500})
+    assert RO.pilot_verdict(cfg, arms)["status"] == "met"
+    cfg.pilot["metric"] = "workflow_p50"
+    assert RO.pilot_verdict(cfg, arms)["status"] == "collecting"       # nothing claimed without reported completions
+    for name, k in (("humboldt", 0.6), ("geo_round_robin", 1.0)):
+        arms[name].workflows.extend((rng.uniform(50, 150) * k, 6, True) for _ in range(200))
+    v = RO.pilot_verdict(cfg, arms)
+    assert v["status"] == "met" and "workflow" in v["metric_name"]

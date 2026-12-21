@@ -464,7 +464,7 @@ const demo = (() => {
     start: "2027-01-15", end: "2027-04-15", pilot_fee: "$50,000 for 90 days", conversion: "Annual licence at 20% of measured GPU savings, minimum $250,000"};
   const feedSettings = {enabled: true, openrouter_models: ["meta-llama/llama-3.1-8b-instruct"], carbon: true};
   const demoRollout = () => ({...structuredClone(rollout), policy: "humboldt", shadow: {requests: 0}, arms: {}});
-  const demoVerdict = () => ({status: "undecided", detail: "Demo figures. The 95% range still includes both outcomes. Keep collecting.", metric: "ttft_p99",
+  const demoVerdict = () => ({metric_name: "p99 time to first token", status: "undecided", detail: "Demo figures. The 95% range still includes both outcomes. Keep collecting.", metric: "ttft_p99",
     change: -0.18, ci95: [-0.27, 0.02], control_value_s: 2.96, humboldt_value_s: 2.43, requests_per_side: 3120, target_change: -0.2});
   const demoMarket = () => ({settings: feedSettings, fetched_at: Date.now() / 1000, errors: {},
     providers: [["Groq", 190, 410, 520], ["Cerebras", 240, 600, 1450], ["Together", 310, 900, 140], ["Fireworks", 280, 760, 160], ["DeepInfra", 420, 1300, 95]].map(([pr, p50, p99, tps]) => ({
@@ -546,7 +546,7 @@ const demo = (() => {
       retention: "In memory only. Restarting the gateway clears hashes, decisions and timings.",
       outbound_connections: ["the inference servers you configured (requests are forwarded there)"], data_residency: {europe: ["london"]},
       api_keys: {count: creds.length, file_mode: "0600", in_config_file: false}, admin_account: {configured: true, password_hash: "PBKDF2-SHA256, 600,000 iterations", file_mode: "0600"},
-      sessions: "HttpOnly, SameSite=Strict cookies; 12-hour idle expiry", inference_endpoint_auth: "not yet: keep /v1 on a private network or behind your API gateway"};
+      sessions: "HttpOnly, SameSite=Strict cookies; 12-hour idle expiry", inference_endpoint_auth: "off: set inference_keys_env, or keep /v1 on a private network"};
     if (p === "/humboldt/auth/logout") return {ok:true};
     if (p === "/humboldt/connectors/test") {
       await new Promise(r => setTimeout(r, 500));
@@ -798,13 +798,13 @@ const versus = (() => {
     const pc = (a, b) => fmt((1 - b / a) * 100);
     const fewer = 1 - c3("llmd") / c3("humboldt");
     $("#bench").innerHTML =
-      `<div><b>${fmt(ab.typical.ttft_p99_s, 1)} s to ${fmt(ab.humboldt.ttft_p99_s, 1)} s</b><span>p99 time to first token on real Copilot agent traffic, against typical routing (${pc(ab.typical.ttft_p99_s, ab.humboldt.ttft_p99_s)}% lower). Level with llm-d (${fmt(ab.llmd.ttft_p99_s, 1)} s) when demand is even.</span></div>` +
+      `<div><b>${fmt(ab.typical.ttft_p99_s, 1)} s to ${fmt(ab.humboldt.ttft_p99_s, 1)} s</b><span>p99 time to first token on real Copilot agent traffic, against typical routing (${pc(ab.typical.ttft_p99_s, ab.humboldt.ttft_p99_s)}% lower). llm-d is close (${fmt(ab.llmd.ttft_p99_s, 1)} s) when demand is even.</span></div>` +
       `<div><b>${fmt(au.llmd.ttft_p99_s, 1)} s to ${fmt(au.humboldt.ttft_p99_s, 1)} s</b><span>p99 against llm-d when 70% of callers are in one region (typical routing: ${fmt(au.typical.ttft_p99_s, 1)} s). Humboldt moves ${fmt(au.humboldt.cross_site_share * 100)}% of requests to the other site.</span></div>` +
-      `<div><b>${fmt(c3("typical") * 100)}% / ${fmt(c3("llmd") * 100)}% / ${fmt(c3("humboldt") * 100)}%+</b><span>share of the Copilot peak hour 8 GPUs carry with p99 under 3 s: typical, llm-d, Humboldt. At least ${fmt(fewer * 100)}% fewer GPUs than llm-d for agent traffic like this.</span></div>`;
+      `<div><b>${fmt(c3("typical") * 100)}% / ${fmt(c3("llmd") * 100)}% / ${fmt(c3("humboldt") * 100)}%</b><span>share of the Copilot peak hour 8 GPUs carry with p99 under 3 s: typical, llm-d, Humboldt. About ${fmt(fewer * 100)}% fewer GPUs than llm-d for agent traffic like this.</span></div>`;
     $("#bench-note").textContent =
       `Simulation on real traces, not yet a measurement on real GPUs. Traffic: ${M.traffic}, plus Moonshot AI's Mooncake chat and tool traces in the evaluation. ` +
-      `GPUs: ${M.calibration}. Humboldt's settings were frozen before any real trace was replayed. llm-d is its default scheduler ported from source, one per site. ` +
-      `Where Humboldt does not help: on the Mooncake chat and tool traces, which share little context, it is level with typical routing (p99 ${fmt(E.scenarios.chat_balanced.humboldt.ttft_p99_s, 2)} s against ${fmt(E.scenarios.chat_balanced.typical.ttft_p99_s, 2)} s). ` +
+      `GPUs: ${M.calibration}. Humboldt was tuned on other parts of the Copilot trace, not on the parts scored here. llm-d is its default scheduler ported from source, one per site. ` +
+      `On the Mooncake chat trace, which shares little context, the gain over typical routing is smaller (p99 ${fmt(E.scenarios.chat_balanced.humboldt.ttft_p99_s, 2)} s against ${fmt(E.scenarios.chat_balanced.typical.ttft_p99_s, 2)} s). ` +
       `With an EU data-residency rule, EU callers cannot be moved to the US, and the gain against llm-d under lopsided demand falls to p99 ${fmt(E.scenarios.agents_uneven_eu_residency.llmd.ttft_p99_s, 1)} s against ${fmt(E.scenarios.agents_uneven_eu_residency.humboldt.ttft_p99_s, 1)} s. ` +
       `Caller regions are assigned by stated shares because the traces do not record them. A pilot measures the real figure on your own traffic.`;
   }
@@ -1089,7 +1089,7 @@ function renderPilotStatus() {
   if (ro.mode === "stopped" && ro.stopped) html += `<p class="demo-note" style="border-color:var(--fault)">Stopped: ${esc(ro.stopped.reason)}. Everything is going the current way. To resume, check the mode below and save the rollout.</p>`;
   if (v) {
     html += `<div class="figures" style="margin-top:0"><div><b style="color:${col};text-shadow:none">${esc(cap(v.status || "no plan"))}</b><span>${esc(v.detail || "")}</span></div>` +
-      (v.change != null ? `<div><b>${v.change < 0 ? "−" : "+"}${fmt(Math.abs(v.change) * 100)}%</b><span>${esc((v.metric || "").replace("ttft_", "").toUpperCase())} time to first token against the current setup (95% range ${fmt(v.ci95[0] * 100)}% to ${fmt(v.ci95[1] * 100)}%)</span></div>
+      (v.change != null ? `<div><b>${v.change < 0 ? "−" : "+"}${fmt(Math.abs(v.change) * 100)}%</b><span>${esc(v.metric_name || "Change")} against the current setup (95% range ${fmt(v.ci95[0] * 100)}% to ${fmt(v.ci95[1] * 100)}%)</span></div>
         <div><b>${fmt(v.control_value_s, 2)} s → ${fmt(v.humboldt_value_s, 2)} s</b><span>current setup, then Humboldt</span></div><div><b>${fmt(v.requests_per_side)}</b><span>requests per side</span></div>` : "") + `</div>`;
   }
   const sh = ro.shadow || {};
@@ -1137,7 +1137,7 @@ function renderPilotForms() {
   <div class="panel"><div class="lbl"><b>What counts as success</b><span>Fixed before the pilot starts and printed on the report.</span></div><div>
     <label class="f" for="pl-customer">Customer</label><input id="pl-customer" type="text" value="${esc(plan.customer || "")}">
     <div class="row">
-      <div><label class="f" for="pl-metric">Measure</label><select id="pl-metric">${[["ttft_p99", "p99 time to first token"], ["ttft_p95", "p95 time to first token"], ["ttft_p50", "Median time to first token"]].map(([v, l]) => `<option value="${v}" ${(plan.metric || "ttft_p99") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <div><label class="f" for="pl-metric">Measure</label><select id="pl-metric">${[["ttft_p99", "p99 time to first token"], ["ttft_p95", "p95 time to first token"], ["ttft_p50", "Median time to first token"], ["response_mean", "Mean full response time"], ["workflow_p50", "Median workflow completion time"]].map(([v, l]) => `<option value="${v}" ${(plan.metric || "ttft_p99") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
       <div><label class="f" for="pl-target">Improvement needed, %</label><input id="pl-target" type="number" min="1" max="90" value="${plan.target_improvement_pct || 20}"></div>
     </div>
     <div class="row">

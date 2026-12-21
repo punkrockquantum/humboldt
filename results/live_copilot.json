@@ -1,64 +1,176 @@
 {
-  "config": {
-    "gateway": "http://localhost:8000",
-    "mix": "mixed",
-    "trace": "copilot",
-    "load": 0.2,
-    "window": 0,
-    "rate": 1.0,
-    "duration": 600.0,
-    "stop_after": 600.0,
-    "time_scale": 0.2,
-    "policies": "geo_round_robin,geo_least_loaded,llmd,humboldt",
-    "model": "mock-model",
-    "seed": 11,
-    "out": "/tmp/claude-0/s/013830403542/scratchpad/demo/cmp_0.2.json"
-  },
-  "sessions": 93,
-  "policies": {
-    "geo_round_robin": {
-      "requests": 1034,
-      "errors": 0,
-      "ttft_p50_s": 0.10698668999964411,
-      "ttft_p95_s": 1.9416753749995905,
-      "ttft_p99_s": 4.583205958200138,
-      "e2e_p50_s": 0.8146914350004408,
-      "cache_hit_rate": 0.6886784232302109,
-      "router_overhead_p50_ms": 1.3827195001567816,
-      "router_overhead_p99_ms": 10.916635590058329
+ "what": "Copilot trace, first 10 minutes, through the live gateway to 4 simulated H100 servers, 5x real time",
+ "load is the share of peak-hour sessions": true,
+ "runs": {
+  "0.2": {
+   "typical": [
+    {
+     "requests": 1036,
+     "errors": 0,
+     "ttft_p50_s": 0.09648435500025698,
+     "ttft_p95_s": 1.5626360462502475,
+     "ttft_p99_s": 3.925282896250181,
+     "e2e_p50_s": 0.7141327549999232,
+     "cache_hit_rate": 0.7290079550067032,
+     "router_overhead_p50_ms": 1.4765835001071537,
+     "router_overhead_p99_ms": 10.167818300055847
     },
-    "geo_least_loaded": {
-      "requests": 1036,
-      "errors": 0,
-      "ttft_p50_s": 0.09648435500025698,
-      "ttft_p95_s": 1.5626360462502475,
-      "ttft_p99_s": 3.925282896250181,
-      "e2e_p50_s": 0.7141327549999232,
-      "cache_hit_rate": 0.7290079550067032,
-      "router_overhead_p50_ms": 1.4765835001071537,
-      "router_overhead_p99_ms": 10.167818300055847
-    },
-    "llmd": {
-      "requests": 1041,
-      "errors": 0,
-      "ttft_p50_s": 0.08708750499977214,
-      "ttft_p95_s": 0.8445490750000317,
-      "ttft_p99_s": 2.522073225999745,
-      "e2e_p50_s": 0.7054713700006232,
-      "cache_hit_rate": 0.8447937899006388,
-      "router_overhead_p50_ms": 1.5674310000122205,
-      "router_overhead_p99_ms": 10.975015199983309
-    },
-    "humboldt": {
-      "requests": 1045,
-      "errors": 0,
-      "ttft_p50_s": 0.09042378000003737,
-      "ttft_p95_s": 0.8832966330010095,
-      "ttft_p99_s": 3.055219234799637,
-      "e2e_p50_s": 0.6770448950010177,
-      "cache_hit_rate": 0.8401208805505558,
-      "router_overhead_p50_ms": 1.840709000134666,
-      "router_overhead_p99_ms": 12.756485799964114
+    {
+     "requests": 1040,
+     "errors": 0,
+     "ttft_p50_s": 0.10078641500001595,
+     "ttft_p95_s": 1.330973699750301,
+     "ttft_p99_s": 3.2390362977500438,
+     "e2e_p50_s": 0.7282695275003448,
+     "cache_hit_rate": 0.7472028543774742,
+     "router_overhead_p50_ms": 1.3342695000346794,
+     "router_overhead_p99_ms": 9.198110239994971
     }
+   ],
+   "llmd": [
+    {
+     "requests": 1041,
+     "errors": 0,
+     "ttft_p50_s": 0.08708750499977214,
+     "ttft_p95_s": 0.8445490750000317,
+     "ttft_p99_s": 2.522073225999745,
+     "e2e_p50_s": 0.7054713700006232,
+     "cache_hit_rate": 0.8447937899006388,
+     "router_overhead_p50_ms": 1.5674310000122205,
+     "router_overhead_p99_ms": 10.975015199983309
+    },
+    {
+     "requests": 1041,
+     "errors": 0,
+     "ttft_p50_s": 0.09038355500024409,
+     "ttft_p95_s": 0.7514240599994082,
+     "ttft_p99_s": 2.5805198999998944,
+     "e2e_p50_s": 0.7027569699994274,
+     "cache_hit_rate": 0.8416900092791451,
+     "router_overhead_p50_ms": 1.4417500001400185,
+     "router_overhead_p99_ms": 8.79489019994251
+    },
+    {
+     "requests": 1044,
+     "errors": 0,
+     "ttft_p50_s": 0.08860343000037574,
+     "ttft_p95_s": 0.9055617155003121,
+     "ttft_p99_s": 2.401431957649444,
+     "e2e_p50_s": 0.6917641074994663,
+     "cache_hit_rate": 0.8434545587970803,
+     "router_overhead_p50_ms": 1.3914925000335643,
+     "router_overhead_p99_ms": 8.753681890239006
+    },
+    {
+     "requests": 1042,
+     "errors": 0,
+     "ttft_p50_s": 0.09279656999979125,
+     "ttft_p95_s": 0.8397312612501088,
+     "ttft_p99_s": 2.96724538404985,
+     "e2e_p50_s": 0.6999566624995168,
+     "cache_hit_rate": 0.8434040666966124,
+     "router_overhead_p50_ms": 1.509386999941853,
+     "router_overhead_p99_ms": 10.705530449904458
+    }
+   ],
+   "humboldt": [
+    {
+     "requests": 1046,
+     "errors": 0,
+     "ttft_p50_s": 0.09470880499975465,
+     "ttft_p95_s": 0.6066461425001535,
+     "ttft_p99_s": 2.075426747250501,
+     "e2e_p50_s": 0.6909378700004254,
+     "cache_hit_rate": 0.8588898588642052,
+     "router_overhead_p50_ms": 1.845913499892049,
+     "router_overhead_p99_ms": 11.333919950016007
+    }
+   ]
+  },
+  "0.3": {
+   "typical": [
+    {
+     "requests": 1484,
+     "errors": 0,
+     "ttft_p50_s": 0.10901955749943681,
+     "ttft_p95_s": 2.1495396567499343,
+     "ttft_p99_s": 4.321035293150771,
+     "e2e_p50_s": 0.9229510875002234,
+     "cache_hit_rate": 0.6875793432634296,
+     "router_overhead_p50_ms": 1.3346755000611665,
+     "router_overhead_p99_ms": 10.337620959978727
+    }
+   ],
+   "llmd": [
+    {
+     "requests": 1492,
+     "errors": 0,
+     "ttft_p50_s": 0.09636612250062626,
+     "ttft_p95_s": 1.389687015499875,
+     "ttft_p99_s": 3.8655624382001332,
+     "e2e_p50_s": 0.865113430000406,
+     "cache_hit_rate": 0.8219206885284233,
+     "router_overhead_p50_ms": 1.4524070001016298,
+     "router_overhead_p99_ms": 9.834032019953142
+    },
+    {
+     "requests": 1495,
+     "errors": 0,
+     "ttft_p50_s": 0.093878444999973,
+     "ttft_p95_s": 1.2265500154999236,
+     "ttft_p99_s": 4.334461597900735,
+     "e2e_p50_s": 0.8344008450001184,
+     "cache_hit_rate": 0.8326042702220918,
+     "router_overhead_p50_ms": 1.4209710000159248,
+     "router_overhead_p99_ms": 9.364826259866266
+    },
+    {
+     "requests": 1498,
+     "errors": 0,
+     "ttft_p50_s": 0.09377928999924734,
+     "ttft_p95_s": 1.238187146500884,
+     "ttft_p99_s": 4.135048165499844,
+     "e2e_p50_s": 0.8513542274999963,
+     "cache_hit_rate": 0.8280680127038756,
+     "router_overhead_p50_ms": 1.45749300031639,
+     "router_overhead_p99_ms": 9.304559850324935
+    },
+    {
+     "requests": 1499,
+     "errors": 0,
+     "ttft_p50_s": 0.09853101499857075,
+     "ttft_p95_s": 1.294682270000748,
+     "ttft_p99_s": 3.7752184727983145,
+     "e2e_p50_s": 0.8501503800016508,
+     "cache_hit_rate": 0.8373826122688462,
+     "router_overhead_p50_ms": 1.5860339999562711,
+     "router_overhead_p99_ms": 11.096192679833615
+    }
+   ],
+   "humboldt": [
+    {
+     "requests": 1498,
+     "errors": 0,
+     "ttft_p50_s": 0.10093328250036393,
+     "ttft_p95_s": 0.9542076232498872,
+     "ttft_p99_s": 2.6676450747500438,
+     "e2e_p50_s": 0.8302050825000151,
+     "cache_hit_rate": 0.8237401102688415,
+     "router_overhead_p50_ms": 1.745690999996441,
+     "router_overhead_p99_ms": 12.329837790302914
+    },
+    {
+     "requests": 1503,
+     "errors": 0,
+     "ttft_p50_s": 0.10188404000018636,
+     "ttft_p95_s": 0.7452077459986415,
+     "ttft_p99_s": 2.4824795668988373,
+     "e2e_p50_s": 0.8147131999999147,
+     "cache_hit_rate": 0.8391509481630486,
+     "router_overhead_p50_ms": 1.829197999995813,
+     "router_overhead_p99_ms": 13.286149659998047
+    }
+   ]
   }
+ }
 }

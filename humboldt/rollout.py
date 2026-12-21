@@ -27,7 +27,12 @@ from .stats import bootstrap_diff, by_session, cluster_bootstrap_diff
 DEFAULTS = {"mode": "full", "canary_pct": 5, "split_pct": 50, "control_policy": "geo_round_robin",
             "guardrail": {"max_p95_regression_pct": 20, "max_error_rate_pct": 2, "min_requests": 200,
                           "min_conversations": 20}}
-METRICS = {"ttft_p50": 50, "ttft_p95": 95, "ttft_p99": 99}
+# measure -> (which samples, percentile or None for the mean)
+METRICS = {"ttft_p50": ("ttft", 50), "ttft_p95": ("ttft", 95), "ttft_p99": ("ttft", 99),
+           "response_mean": ("e2e", None), "workflow_p50": ("workflow", 50)}
+METRIC_NAMES = {"ttft_p50": "Median time to first token", "ttft_p95": "p95 time to first token",
+                "ttft_p99": "p99 time to first token", "response_mean": "Mean full response time",
+                "workflow_p50": "Median workflow completion time"}
 
 
 def settings(cfg) -> dict:
@@ -78,10 +83,11 @@ class Shadow:
                 "note": "Estimates from Humboldt's own model of each server, not measurements. Canary measures the real effect."}
 
 
-def _groups(arm, cap_samples: int = 6000, seed: int = 1) -> list:
+def _groups(arm, cap_samples: int = 6000, seed: int = 1, kind: str = "ttft") -> list:
     """The arm's samples grouped by conversation, thinned to whole conversations if very large."""
     import random
-    groups = by_session(list(arm.ttft), list(arm.sessions))
+    groups = [[w[0]] for w in arm.workflows] if kind == "workflow" else \
+        by_session(list(getattr(arm, kind)), list(arm.sessions))
     if sum(map(len, groups)) > cap_samples:
         rng = random.Random(seed)
         rng.shuffle(groups)
@@ -134,23 +140,28 @@ def pilot_verdict(cfg, arms: dict) -> dict:
     plan = cfg.pilot or {}
     if not plan.get("metric"):
         return {"status": "no plan", "detail": "Agree the success criteria first."}
-    p = METRICS[plan["metric"]]
+    kind, p = METRICS[plan["metric"]]
     control = settings(cfg)["control_policy"]
     t, c = arms.get(cfg.policy), arms.get(control)
     need = int(plan.get("min_requests", 2000))
     if not t or not c or min(t.requests, c.requests) < need:
         have = min(t.requests if t else 0, c.requests if c else 0)
         return {"status": "collecting", "detail": f"{have:,} of {need:,} requests per side so far."}
-    cg, tg = _groups(c, 8000), _groups(t, 8000)
+    cg, tg = _groups(c, 8000, kind=kind), _groups(t, 8000, kind=kind)
+    unit = "completed workflows" if kind == "workflow" else "conversations"
     need_conv = int(plan.get("min_conversations", 30))
     if min(len(cg), len(tg)) < need_conv:
-        return {"status": "collecting", "detail": f"{min(len(cg), len(tg)):,} of {need_conv:,} conversations per side so far."}
+        return {"status": "collecting", "detail": f"{min(len(cg), len(tg)):,} of {need_conv:,} {unit} per side so far."}
     d = cluster_bootstrap_diff(cg, tg, p=p, n=400, level=0.95)
     d["ci95_low"], d["ci95_high"] = d["ci_low"], d["ci_high"]
     target = -abs(float(plan.get("target_improvement_pct", 20))) / 100
-    out = {"metric": plan["metric"], "target_change": target, "change": d["relative_change"],
-           "ci95": [d["ci95_low"], d["ci95_high"]], "control_value_s": pct(list(c.ttft), p),
-           "humboldt_value_s": pct(list(t.ttft), p), "requests_per_side": min(t.requests, c.requests),
+    def value(arm):
+        v = [w[0] for w in arm.workflows] if kind == "workflow" else list(getattr(arm, kind))
+        return sum(v) / len(v) if p is None else pct(v, p)
+
+    out = {"metric": plan["metric"], "metric_name": METRIC_NAMES[plan["metric"]], "target_change": target, "change": d["relative_change"],
+           "ci95": [d["ci95_low"], d["ci95_high"]], "control_value_s": value(c),
+           "humboldt_value_s": value(t), "requests_per_side": min(t.requests, c.requests),
            "conversations_per_side": min(len(cg), len(tg)), "method": "bootstrap over whole conversations"}
     if d["relative_change"] <= target and d["ci95_high"] < 0:
         out.update(status="met", detail="Improvement at or beyond the target, and the whole 95% range is an improvement.")
