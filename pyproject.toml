@@ -21,3 +21,6 @@ humboldt-report = "humboldt.report:main"
 
 [tool.setuptools]
 packages = ["humboldt", "bench"]
+
+[tool.setuptools.package-data]
+humboldt = ["ui/*.html"]

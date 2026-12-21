@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import hashlib
+import hmac
 import json
 import os
 import time
@@ -24,7 +25,13 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from .config import GatewayConfig, load_config
+from .auth import COOKIE, SESSION_TTL_S, AuthStore, auth_path, check_password_rules
+from .config import ABConfig, BackendConfig, GatewayConfig, load_config, save_config, save_secrets
+from . import catalog as cat
+from fastapi import Depends
+from fastapi.responses import FileResponse, RedirectResponse
+from pathlib import Path
+from dataclasses import asdict
 from .policy import BackendState, ClusterView, RouteRequest, make_policy, POLICIES
 from .prefix import PrefixIndex, approx_tokens, chain_hashes, messages_to_text
 from .stats import ArmStats, bootstrap_diff
@@ -56,6 +63,41 @@ class Router:
             bucket = int(hashlib.sha1(session_key.encode()).hexdigest(), 16) % 100
             return self.cfg.policy if bucket < ab.treatment_pct else ab.control_policy
         return self.cfg.policy
+
+    # ---- live changes from the console -------------------------------------
+    def _state_for(self, b) -> BackendState:
+        return BackendState(b.name, b.site, b.slots, b.prefill_tps, b.decode_tps,
+                            self.cfg.block_tokens, b.tier, b.cost_per_hour)
+
+    def upsert_backend(self, b) -> None:
+        cap = int(b.cache_tokens * self.cfg.index_capacity_factor) // self.cfg.block_tokens
+        old = self.view.by_name.get(b.name)
+        st = self._state_for(b)
+        if old:
+            st.inflight, st.avg_service_s, st.healthy = old.inflight, old.avg_service_s, old.healthy
+            self.states[self.states.index(old)] = st
+            self.cfg.backends = [b if x.name == b.name else x for x in self.cfg.backends]
+        else:
+            self.states.append(st)
+            self.cfg.backends.append(b)
+        self.backend_cfg[b.name] = b
+        if b.name not in self.index.caches or self.index.caches[b.name].capacity != cap:
+            from .prefix import LRUBlockCache
+            self.index.caches[b.name] = LRUBlockCache(cap)
+        self.view.backends = self.states
+        self.view.by_name = {s.name: s for s in self.states}
+
+    def remove_backend(self, name: str) -> None:
+        self.states = [s for s in self.states if s.name != name]
+        self.cfg.backends = [b for b in self.cfg.backends if b.name != name]
+        self.backend_cfg.pop(name, None)
+        self.index.caches.pop(name, None)
+        self.view.backends = self.states
+        self.view.by_name = {s.name: s for s in self.states}
+
+    def rebuild_policies(self) -> None:
+        kw = {"ttft_slo_s": self.cfg.ttft_slo_s, "load_weight": self.cfg.load_weight}
+        self.policies = {n: make_policy(n, **kw) for n in POLICIES}
 
     def stats(self, name: str) -> ArmStats:
         return self.arms.setdefault(name, ArmStats())
@@ -91,8 +133,11 @@ def _parse_prometheus(text: str) -> dict:
 
 async def _scrape_loop(router: Router, client: httpx.AsyncClient):
     while True:
-        for st in router.states:
-            url = router.backend_cfg[st.name].url.rstrip("/")
+        for st in list(router.states):
+            bc = router.backend_cfg.get(st.name)
+            if bc is None:
+                continue
+            url = bc.url.rstrip("/")
             try:
                 r = await client.get(url + "/metrics", timeout=2.0)
                 m = _parse_prometheus(r.text) if r.status_code == 200 else {}
@@ -104,21 +149,42 @@ async def _scrape_loop(router: Router, client: httpx.AsyncClient):
         await asyncio.sleep(router.cfg.scrape_interval_s)
 
 
-def create_app(cfg: GatewayConfig) -> FastAPI:
+def create_app(cfg: GatewayConfig, auth: AuthStore | None = None) -> FastAPI:
     router = Router(cfg)
+    auth = auth or AuthStore(auth_path(cfg.config_path))
 
     @asynccontextmanager
     async def lifespan(app):
         limits = httpx.Limits(max_connections=1000, max_keepalive_connections=200)
         app.state.client = httpx.AsyncClient(timeout=cfg.request_timeout_s, limits=limits)
         task = asyncio.create_task(_scrape_loop(router, app.state.client)) if cfg.scrape_interval_s > 0 else None
+        if auth.setup_code:
+            print(f"\n  Humboldt console: open /ui and create the admin account with setup code {auth.setup_code}\n", flush=True)
         yield
         if task:
             task.cancel()
         await app.state.client.aclose()
 
-    app = FastAPI(title="Humboldt", lifespan=lifespan)
+    app = FastAPI(title="Humboldt", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.router = router
+    app.state.auth = auth
+
+    def require_admin(request: Request) -> str:
+        """Console session cookie, or the automation token header if one is configured."""
+        if cfg.admin_token_env:
+            want = os.environ.get(cfg.admin_token_env)
+            got = request.headers.get("x-humboldt-admin")
+            if want and got and hmac.compare_digest(want, got):
+                return "token"
+        user = auth.check_session(request.cookies.get(COOKIE))
+        if not user:
+            raise HTTPException(401, "Sign in to continue." if auth.configured else "Create the admin account first.")
+        if request.method not in ("GET", "HEAD") and request.headers.get("x-humboldt-console") != "1":
+            raise HTTPException(403, "Console requests must come from the console.")   # CSRF guard
+        return user
+
+    app.state.require_admin = require_admin
+    guard = [Depends(require_admin)]
 
     @app.get("/healthz")
     async def healthz():
@@ -129,7 +195,7 @@ def create_app(cfg: GatewayConfig) -> FastAPI:
         for st in router.view.healthy():
             b = router.backend_cfg[st.name]
             try:
-                r = await request.app.state.client.get(b.url.rstrip("/") + "/v1/models", headers=_auth(b))
+                r = await request.app.state.client.get(b.url.rstrip("/") + "/v1/models", headers=_auth(b, cfg))
                 return JSONResponse(r.json(), status_code=r.status_code)
             except httpx.HTTPError:
                 continue
@@ -165,7 +231,7 @@ def create_app(cfg: GatewayConfig) -> FastAPI:
                 out_body["model"] = b.model
             if stream:
                 out_body.setdefault("stream_options", {"include_usage": True})
-            headers = {**_auth(b), "x-client-region": region, "content-type": "application/json"}
+            headers = {**_auth(b, cfg), "x-client-region": region, "content-type": "application/json"}
             st.inflight += 1
             router.index.record(d.backend, hashes)
             overhead_ms = (time.perf_counter() - t_in) * 1000
@@ -207,7 +273,7 @@ def create_app(cfg: GatewayConfig) -> FastAPI:
 
         raise HTTPException(502, f"all backends failed: {last_err}")
 
-    @app.get("/humboldt/stats")
+    @app.get("/humboldt/stats", dependencies=guard)
     async def stats():
         arms = {k: v.summary() for k, v in router.arms.items()}
         out = {"arms": arms, "backends": [{"name": s.name, "site": s.site, "tier": s.tier,
@@ -221,24 +287,305 @@ def create_app(cfg: GatewayConfig) -> FastAPI:
                                                        list(router.arms[cfg.policy].ttft))
         return out
 
-    @app.get("/humboldt/decisions")
+    @app.get("/humboldt/decisions", dependencies=guard)
     async def decisions(n: int = 50):
         return list(router.decisions)[-n:]
 
-    @app.get("/humboldt/backends")
+    @app.get("/humboldt/backends", dependencies=guard)
     async def backends():
         return [{"name": b.name, "url": b.url, "site": b.site, "tier": b.tier} for b in cfg.backends]
 
-    @app.post("/humboldt/reset")
+    @app.post("/humboldt/reset", dependencies=guard)
     async def reset():
         router.reset()
         return {"ok": True}
 
+    _mount_console(app, router)
     return app
 
 
-def _auth(b) -> dict:
-    key = os.environ.get(b.api_key_env) if b.api_key_env else None
+# --------------------------------------------------------------------- console
+
+UI_FILE = Path(__file__).parent / "ui" / "index.html"
+NAME_OK = set("abcdefghijklmnopqrstuvwxyz0123456789-_")
+CONNECTOR_FIELDS = ("url", "site", "tier", "provider", "gpu", "gpu_count", "model", "slots", "prefill_tps",
+                    "decode_tps", "cache_tokens", "cost_per_hour", "credential")
+
+
+def _mount_console(app: FastAPI, router: Router):
+    cfg, auth = router.cfg, app.state.auth
+    guard = [Depends(app.state.require_admin)]
+
+    def client_ip(request: Request) -> str:
+        return request.client.host if request.client else "unknown"
+
+    def set_cookie(resp, request: Request, token: str):
+        secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+        resp.set_cookie(COOKIE, token, httponly=True, samesite="strict", secure=secure, path="/", max_age=SESSION_TTL_S)
+
+    def consoleonly(request: Request):
+        if request.headers.get("x-humboldt-console") != "1":
+            raise HTTPException(403, "Console requests must come from the console.")
+
+    # ---- pages
+    @app.get("/", include_in_schema=False)
+    async def root():
+        return RedirectResponse("/ui")
+
+    @app.get("/ui", include_in_schema=False)
+    async def ui():
+        return FileResponse(UI_FILE, media_type="text/html", headers={
+            "cache-control": "no-store", "x-frame-options": "DENY", "referrer-policy": "no-referrer",
+            "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                                       "style-src 'self' 'unsafe-inline'; font-src data:; img-src 'self' data:; "
+                                       "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
+
+    # ---- sign-in
+    @app.get("/humboldt/auth/status")
+    async def auth_status(request: Request):
+        user = auth.check_session(request.cookies.get(COOKIE))
+        return {"configured": auth.configured, "signed_in": bool(user), "username": user}
+
+    @app.post("/humboldt/auth/setup", dependencies=[Depends(consoleonly)])
+    async def auth_setup(request: Request):
+        if auth.configured:
+            raise HTTPException(409, "The admin account already exists. Sign in instead.")
+        ip = client_ip(request)
+        if auth.wait_s(ip):
+            raise HTTPException(429, f"Too many attempts. Try again in {int(auth.wait_s(ip)) + 1} seconds.")
+        body = await request.json()
+        if not hmac.compare_digest(str(body.get("setup_code", "")).strip(), auth.setup_code or "!"):
+            auth.record_failure(ip)
+            raise HTTPException(403, "That setup code is wrong. It is printed in the gateway log when it starts.")
+        username, password = str(body.get("username", "")).strip(), str(body.get("password", ""))
+        err = check_password_rules(username, password)
+        if err:
+            raise HTTPException(400, err)
+        auth.set_user(username, password)
+        resp = JSONResponse({"ok": True, "username": username})
+        set_cookie(resp, request, auth.new_session())
+        return resp
+
+    @app.post("/humboldt/auth/login", dependencies=[Depends(consoleonly)])
+    async def auth_login(request: Request):
+        ip = client_ip(request)
+        if auth.wait_s(ip):
+            raise HTTPException(429, f"Too many attempts. Try again in {int(auth.wait_s(ip)) + 1} seconds.")
+        body = await request.json()
+        ok = await asyncio.to_thread(auth.verify, str(body.get("username", "")).strip(), str(body.get("password", "")))
+        if not ok:
+            auth.record_failure(ip)
+            raise HTTPException(401, "That username and password don't match.")
+        auth.clear_failures(ip)
+        resp = JSONResponse({"ok": True, "username": auth.user["username"]})
+        set_cookie(resp, request, auth.new_session())
+        return resp
+
+    @app.post("/humboldt/auth/logout", dependencies=[Depends(consoleonly)])
+    async def auth_logout(request: Request):
+        auth.end_session(request.cookies.get(COOKIE))
+        resp = JSONResponse({"ok": True})
+        resp.delete_cookie(COOKIE, path="/")
+        return resp
+
+    @app.post("/humboldt/auth/password", dependencies=guard)
+    async def auth_password(request: Request):
+        body = await request.json()
+        ok = await asyncio.to_thread(auth.verify, auth.user["username"], str(body.get("current", "")))
+        if not ok:
+            raise HTTPException(401, "Your current password is wrong.")
+        new = str(body.get("new", ""))
+        err = check_password_rules(auth.user["username"], new)
+        if err:
+            raise HTTPException(400, err)
+        auth.set_user(auth.user["username"], new)
+        auth.end_all_sessions()
+        resp = JSONResponse({"ok": True})
+        set_cookie(resp, request, auth.new_session())
+        return resp
+
+    # ---- catalogue
+    @app.get("/humboldt/catalog", dependencies=guard)
+    async def get_catalog():
+        return cat.catalog()
+
+    @app.get("/humboldt/estimate", dependencies=guard)
+    async def get_estimate(gpu: str, model: str, gpu_count: int | None = None):
+        return cat.estimate(gpu, model, gpu_count)
+
+    # ---- API keys (Settings)
+    def credential_view(cid: str, c: dict) -> dict:
+        key = c.get("key", "")
+        return {"id": cid, "name": c.get("name", cid), "provider": c.get("provider", "custom"),
+                "ending": key[-4:] if len(key) >= 8 else "", "added": c.get("added"),
+                "used_by": [b.name for b in cfg.backends if b.credential == cid]}
+
+    @app.get("/humboldt/credentials", dependencies=guard)
+    async def list_credentials():
+        return [credential_view(k, v) for k, v in cfg.credentials.items()]
+
+    @app.post("/humboldt/credentials", dependencies=guard)
+    async def add_credential(request: Request):
+        body = await request.json()
+        name, key = str(body.get("name", "")).strip(), str(body.get("key", "")).strip()
+        if not name or len(name) > 60:
+            raise HTTPException(400, "Give the key a name, such as Together production.")
+        if len(key) < 8:
+            raise HTTPException(400, "Paste the full API key.")
+        base = "".join(ch if ch.isalnum() else "-" for ch in name.lower()).strip("-")[:40] or "key"
+        cid, i = base, 2
+        while cid in cfg.credentials:
+            cid, i = f"{base}-{i}", i + 1
+        cfg.credentials[cid] = {"name": name, "provider": str(body.get("provider") or "custom"),
+                                "key": key, "added": int(time.time())}
+        save_secrets(cfg)
+        return credential_view(cid, cfg.credentials[cid])
+
+    @app.put("/humboldt/credentials/{cid}", dependencies=guard)
+    async def replace_credential(cid: str, request: Request):
+        if cid not in cfg.credentials:
+            raise HTTPException(404, "No saved key with that id.")
+        body = await request.json()
+        if body.get("name"):
+            cfg.credentials[cid]["name"] = str(body["name"]).strip()[:60]
+        if body.get("key"):
+            if len(str(body["key"]).strip()) < 8:
+                raise HTTPException(400, "Paste the full API key.")
+            cfg.credentials[cid]["key"] = str(body["key"]).strip()
+            cfg.credentials[cid]["added"] = int(time.time())
+        save_secrets(cfg)
+        return credential_view(cid, cfg.credentials[cid])
+
+    @app.delete("/humboldt/credentials/{cid}", dependencies=guard)
+    async def delete_credential(cid: str):
+        if cid not in cfg.credentials:
+            raise HTTPException(404, "No saved key with that id.")
+        users = [b.name for b in cfg.backends if b.credential == cid]
+        if users:
+            raise HTTPException(409, f"In use by {', '.join(users)}. Choose another key for them first.")
+        del cfg.credentials[cid]
+        save_secrets(cfg)
+        return {"ok": True}
+
+    # ---- connectors
+    def connector_view(b: BackendConfig) -> dict:
+        st = router.view.by_name.get(b.name)
+        d = {k: getattr(b, k) for k in ("name",) + CONNECTOR_FIELDS}
+        d["has_key"] = bool(_auth(b, cfg))
+        if st:
+            d.update(healthy=st.healthy, inflight=st.inflight, reported_waiting=st.reported_waiting)
+        return d
+
+    @app.get("/humboldt/connectors", dependencies=guard)
+    async def list_connectors():
+        return [connector_view(b) for b in cfg.backends]
+
+    @app.post("/humboldt/connectors/test", dependencies=guard)
+    async def test_connector(request: Request):
+        body = await request.json()
+        url = (body.get("url") or "").rstrip("/")
+        if not url.startswith(("http://", "https://")):
+            raise HTTPException(400, "Enter an address starting with http:// or https://")
+        key = None
+        if body.get("credential"):
+            key = (cfg.credentials.get(body["credential"]) or {}).get("key")
+        elif body.get("name") in router.backend_cfg:
+            key = (_auth(router.backend_cfg[body["name"]], cfg).get("authorization") or "")[7:] or None
+        headers = {"authorization": f"Bearer {key}"} if key else {}
+        t0 = time.perf_counter()
+        try:
+            r = await request.app.state.client.get(url + "/v1/models", headers=headers, timeout=10)
+        except httpx.HTTPError as e:
+            return {"ok": False, "error": f"Could not reach {url} ({type(e).__name__}). Check the address and that the server is running."}
+        ms = round((time.perf_counter() - t0) * 1000, 1)
+        if r.status_code in (401, 403):
+            return {"ok": False, "latency_ms": ms,
+                    "error": "The endpoint refused the request. Choose the right API key." if key else
+                             "This endpoint needs an API key. Add one in Settings, then choose it here."}
+        if r.status_code >= 400:
+            return {"ok": False, "latency_ms": ms, "error": f"The endpoint answered {r.status_code} to /v1/models. Check the address ends before /v1."}
+        try:
+            models = [m.get("id") for m in r.json().get("data", []) if m.get("id")]
+        except ValueError:
+            models = []
+        return {"ok": True, "latency_ms": ms, "models": models[:500]}
+
+    @app.put("/humboldt/connectors/{name}", dependencies=guard)
+    async def put_connector(name: str, request: Request):
+        body = await request.json()
+        if not name or set(name) - NAME_OK:
+            raise HTTPException(400, "Names use lower-case letters, digits, - and _ only.")
+        if not str(body.get("url", "")).startswith(("http://", "https://")):
+            raise HTTPException(400, "Enter an address starting with http:// or https://")
+        if body.get("credential") and body["credential"] not in cfg.credentials:
+            raise HTTPException(400, "That API key no longer exists. Choose another in the list.")
+        existing = router.backend_cfg.get(name)
+        fields = {k: body[k] for k in CONNECTOR_FIELDS if k in body}
+        if "credential" in body and not body["credential"]:
+            fields["credential"] = None
+        base = {k: v for k, v in asdict(existing).items() if k != "name"} if existing else {}
+        b = BackendConfig(name=name, **{**base, **fields})
+        known = {s for _, s in cfg.rtt_ms}
+        if b.site not in known:
+            for r in {r for r, _ in cfg.rtt_ms} or {cfg.default_region}:
+                cfg.rtt_ms.setdefault((r, b.site), 2.0 if r == b.site else 50.0)
+        router.upsert_backend(b)
+        save_config(cfg)
+        return connector_view(b)
+
+    @app.delete("/humboldt/connectors/{name}", dependencies=guard)
+    async def delete_connector(name: str):
+        if name not in router.backend_cfg:
+            raise HTTPException(404, f"No connector called {name}")
+        router.remove_backend(name)
+        save_config(cfg)
+        return {"ok": True}
+
+    # ---- routing
+    def routing_view() -> dict:
+        regions = sorted({r for r, _ in cfg.rtt_ms} | {cfg.default_region})
+        return {"policy": cfg.policy, "ttft_slo_s": cfg.ttft_slo_s,
+                "load_weight": cfg.load_weight if cfg.load_weight is not None else 0.25,
+                "default_region": cfg.default_region, "spillover": any(b.tier == "partner" for b in cfg.backends),
+                "ab_test": {"enabled": cfg.ab_test.enabled, "treatment_pct": cfg.ab_test.treatment_pct,
+                            "control_policy": cfg.ab_test.control_policy},
+                "regions": regions, "rtt_ms": [{"region": r, "site": s, "ms": v} for (r, s), v in cfg.rtt_ms.items()]}
+
+    @app.get("/humboldt/routing", dependencies=guard)
+    async def get_routing():
+        return routing_view()
+
+    @app.put("/humboldt/routing", dependencies=guard)
+    async def put_routing(request: Request):
+        body = await request.json()
+        if "policy" in body:
+            if body["policy"] not in POLICIES:
+                raise HTTPException(400, f"Unknown policy {body['policy']}")
+            cfg.policy = body["policy"]
+        if "ttft_slo_s" in body:
+            cfg.ttft_slo_s = max(0.1, float(body["ttft_slo_s"]))
+        if "load_weight" in body:
+            cfg.load_weight = max(0.0, float(body["load_weight"]))
+        if "default_region" in body:
+            cfg.default_region = str(body["default_region"])
+        if "ab_test" in body:
+            ab = body["ab_test"]
+            if ab.get("control_policy", cfg.ab_test.control_policy) not in POLICIES:
+                raise HTTPException(400, "Unknown control policy")
+            cfg.ab_test = ABConfig(bool(ab.get("enabled", cfg.ab_test.enabled)),
+                                   min(100, max(0, int(ab.get("treatment_pct", cfg.ab_test.treatment_pct)))),
+                                   ab.get("control_policy", cfg.ab_test.control_policy))
+        if "rtt_ms" in body:
+            for row in body["rtt_ms"]:
+                cfg.rtt_ms[(row["region"], row["site"])] = float(row["ms"])
+        router.rebuild_policies()
+        save_config(cfg)
+        return routing_view()
+
+
+def _auth(b, cfg) -> dict:
+    cred = cfg.credentials.get(b.credential) if b.credential else None
+    key = (cred or {}).get("key") or b.api_key or (os.environ.get(b.api_key_env) if b.api_key_env else None)
     return {"authorization": f"Bearer {key}"} if key else {}
 
 

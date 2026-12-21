@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 TS="${TIME_SCALE:-0.2}"        # 0.2 = runs 5x faster than real time
 DURATION="${DURATION:-120}"
 RATE="${RATE:-1.0}"
+export HUMBOLDT_ADMIN_TOKEN="${HUMBOLDT_ADMIN_TOKEN:-$(python -c 'import secrets;print(secrets.token_urlsafe(24))')}"
 PIDS=()
 cleanup() { kill "${PIDS[@]}" 2>/dev/null || true; }
 trap cleanup EXIT

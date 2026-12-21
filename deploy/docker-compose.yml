@@ -11,6 +11,7 @@ services:
   gateway:
     build: ..
     command: ["humboldt-gateway", "--config", "/app/config/compose.yaml", "--port", "8000", "--time-scale", "0.2"]
-    volumes: ["../config:/app/config:ro"]
+    environment: [HUMBOLDT_ADMIN_TOKEN]
+    volumes: ["../config:/app/config"]   # writable: the console saves connectors, keys and the account here
     ports: ["8000:8000"]
     depends_on: [lon-1, lon-2, va-1, va-2]

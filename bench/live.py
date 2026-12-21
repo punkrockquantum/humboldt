@@ -7,13 +7,15 @@ sessions with the policy forced via X-Humboldt-Policy, and measures TTFT at the
 client. Requires `allow_policy_override: true` in the gateway config.
 
 --time-scale must match the mocks' --time-scale; reported times are converted
-back to real-time-equivalent seconds.
+back to real-time-equivalent seconds. Admin endpoints (reset, stats) are reached
+with the token in HUMBOLDT_ADMIN_TOKEN, matching the gateway's admin_token_env.
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
 import json
+import os
 import time
 from pathlib import Path
 
@@ -31,7 +33,9 @@ async def run_session(client, gw, sess, policy, ts, out, model):
             role = "system" if seg_id.startswith("sys-") else "user"
             messages.append({"role": role, "content": segment_text(seg_id, tokens)})
         body = {"model": model, "messages": messages, "max_tokens": turn.output_tokens, "stream": True}
-        headers = {"x-session-id": sess.sid, "x-client-region": sess.region, "x-humboldt-policy": policy}
+        headers = {"x-session-id": sess.sid, "x-client-region": sess.region}
+        if policy != "gateway":   # "gateway" = use the gateway's own routing, including any A/B split
+            headers["x-humboldt-policy"] = policy
         t0 = time.perf_counter()
         ttft, parts, backend, usage = None, [], None, None
         try:
@@ -62,9 +66,13 @@ async def run_session(client, gw, sess, policy, ts, out, model):
 
 
 async def run_policy(gw, sessions, policy, ts, model):
-    async with httpx.AsyncClient(timeout=600, limits=httpx.Limits(max_connections=2000)) as c:
-        await c.post(gw + "/humboldt/reset")
-        for b in (await c.get(gw + "/humboldt/backends")).json():
+    admin = {"x-humboldt-admin": os.environ["HUMBOLDT_ADMIN_TOKEN"]} if os.environ.get("HUMBOLDT_ADMIN_TOKEN") else {}
+    async with httpx.AsyncClient(timeout=600, limits=httpx.Limits(max_connections=2000), headers=admin) as c:
+        if policy == "gateway":
+            pass
+        else:
+            await c.post(gw + "/humboldt/reset")
+        for b in ([] if policy == "gateway" else (await c.get(gw + "/humboldt/backends")).json()):
             try:
                 await c.post(b["url"].rstrip("/") + "/admin/reset", timeout=5)
             except httpx.HTTPError:
@@ -93,7 +101,8 @@ def main(argv=None):
     ap.add_argument("--rate", type=float, default=1.0)
     ap.add_argument("--duration", type=float, default=120)
     ap.add_argument("--time-scale", type=float, default=1.0)
-    ap.add_argument("--policies", default="round_robin,least_loaded,geo_round_robin,humboldt")
+    ap.add_argument("--policies", default="round_robin,least_loaded,geo_round_robin,humboldt",
+                    help='comma list; "gateway" sends no policy header, so the gateway\'s own routing and A/B split apply')
     ap.add_argument("--model", default="mock-model")
     ap.add_argument("--seed", type=int, default=11)
     ap.add_argument("--out", default="results/live_results.json")

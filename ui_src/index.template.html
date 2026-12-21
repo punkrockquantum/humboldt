@@ -1,0 +1,922 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Humboldt console</title>
+<style>
+/* Schibsted Grotesk, SIL Open Font License 1.1, embedded so the console works offline */
+@font-face{font-family:"Schibsted Grotesk";font-style:normal;font-weight:400 900;font-display:swap;
+  src:url(data:font/woff2;base64,__FONT_B64__) format("woff2")}
+
+:root{
+  --paper:#edf1f0; --paper-2:#e2e9e7; --field:#f8fbfa;
+  --ink:#15242c; --ink-2:#4e6068; --ink-3:#7a8b91;
+  --contour:#c3d1cf; --rule:#cdd8d6;
+  --current:#0e6b78; --current-deep:#0a5560; --current-wash:#d5e6e6;
+  --buoy:#e3a51c; --buoy-ink:#8a5a00;
+  --fault:#b23a33;
+  --r:3px;
+  font-family:"Schibsted Grotesk",ui-sans-serif,system-ui,sans-serif;
+  font-size:15px; line-height:1.5; color:var(--ink); background:var(--paper);
+}
+.figures b,.val,td,input[type=number],.load+span{font-variant-numeric:tabular-nums}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;grid-template-columns:220px 1fr}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--current);outline-offset:2px}
+a{color:var(--current)}
+
+/* rail */
+.rail{border-right:1px solid var(--rule);padding:26px 0 20px;display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
+.mark{padding:0 24px 28px}
+.mark b{display:block;font-size:26px;font-weight:800;letter-spacing:-.035em;line-height:1}
+.mark svg{display:block;margin-top:6px}
+.nav{display:flex;flex-direction:column;gap:2px;padding:0 12px}
+.nav button{all:unset;cursor:pointer;padding:8px 12px;border-radius:var(--r);color:var(--ink-2);font-weight:500}
+.nav button:hover{color:var(--ink);background:var(--paper-2)}
+.nav button[aria-current="page"]{color:var(--ink);background:var(--current-wash);font-weight:650}
+.nav button:focus-visible{outline:2px solid var(--current)}
+.source{margin-top:auto;padding:0 24px;font-size:13px;color:var(--ink-2)}
+.source i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;background:var(--current);vertical-align:1px}
+.source.demo i{background:var(--buoy)}
+
+main{padding:34px 44px 90px;max-width:1180px;width:100%}
+h1{font-size:34px;font-weight:780;letter-spacing:-.03em;line-height:1.1;margin:0 0 8px}
+h2{font-size:19px;font-weight:700;letter-spacing:-.01em;margin:38px 0 6px}
+p.lede{color:var(--ink-2);max-width:64ch;margin:0}
+.head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;flex-wrap:wrap;margin-bottom:22px}
+
+/* map */
+.map{margin:6px -10px 0;position:relative}
+.map svg{width:100%;height:auto;display:block}
+.map .contour{fill:none;stroke:var(--contour);stroke-width:1}
+.map .route{fill:none;stroke:var(--current);stroke-linecap:round;transition:stroke-width .6s ease,opacity .6s ease}
+.map .route.partner{stroke:var(--buoy);stroke-dasharray:6 5}
+.map .region-dot{fill:var(--ink)}
+.map .site-line{stroke:var(--ink);stroke-width:2}
+.map .srv{fill:var(--paper);stroke:var(--current);stroke-width:2.5}
+.map .srv.partner{stroke:var(--buoy)}
+.map .srv.down{stroke:var(--fault);fill:var(--fault)}
+.map text{fill:var(--ink);font-family:inherit}
+.map .t-region{font-size:21px;font-weight:720;letter-spacing:-.02em}
+.map .t-sub{font-size:12.5px;fill:var(--ink-2)}
+.map .t-site{font-size:13px;font-weight:650;fill:var(--ink-2)}
+.map .t-srv{font-size:14px;font-weight:600}
+.map .t-down{font-size:12.5px;fill:var(--fault);font-weight:600}
+@media (prefers-reduced-motion:reduce){.map .route{transition:none}}
+
+.figures{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);margin-top:8px}
+.figures div{padding:16px 20px 15px;border-left:1px solid var(--rule)}
+.figures div:first-child{border-left:0;padding-left:0}
+.figures b{display:block;font-size:30px;font-weight:720;letter-spacing:-.03em;line-height:1.1}
+.figures span{font-size:13px;color:var(--ink-2)}
+.pilot{margin-top:14px;font-size:14px;color:var(--ink-2)}
+.pilot b{color:var(--ink)}
+
+/* tables */
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:600;color:var(--ink-2);font-size:13px;padding:8px 10px;border-bottom:1px solid var(--rule)}
+td{padding:10px;border-bottom:1px solid var(--rule);vertical-align:middle}
+th:first-child,td:first-child{padding-left:0}
+td.num,th.num{text-align:right}
+tr.click{cursor:pointer}
+tr.click:hover td{background:var(--paper-2)}
+.muted{color:var(--ink-2)}
+.dim{color:var(--ink-3)}
+.status::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;background:var(--current);vertical-align:1px}
+.status.down::before{background:var(--fault)}
+.role-spill{color:var(--buoy-ink);font-weight:600}
+.load{display:inline-block;width:70px;height:6px;background:var(--paper-2);border-radius:3px;vertical-align:middle;margin-right:8px;overflow:hidden}
+.load i{display:block;height:100%;background:var(--current);border-radius:3px}
+.empty{padding:28px 0;color:var(--ink-2)}
+
+/* controls */
+.btn{border:1px solid var(--ink);background:transparent;padding:8px 16px;border-radius:var(--r);cursor:pointer;font-weight:600}
+.btn:hover{background:var(--paper-2)}
+.btn.primary{background:var(--current);border-color:var(--current);color:#fff}
+.btn.primary:hover{background:var(--current-deep)}
+.btn.quiet{border-color:transparent;color:var(--ink-2)}
+.btn.danger{border-color:var(--fault);color:var(--fault)}
+.btn:disabled{opacity:.5;cursor:default}
+label.f{display:block;font-size:13.5px;font-weight:600;margin:16px 0 6px}
+.hint{font-size:13px;color:var(--ink-2);margin-top:5px}
+input[type=text],input[type=password],input[type=number],input[type=url],select{
+  width:100%;padding:9px 11px;border:1px solid var(--contour);border-radius:var(--r);background:var(--field)}
+input:focus,select:focus{border-color:var(--current);outline:none;box-shadow:0 0 0 2px var(--current-wash)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.row4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;align-items:end}
+.check{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--rule);cursor:pointer}
+.check:last-child{border-bottom:0}
+.check input{margin-top:4px;accent-color:var(--current);width:16px;height:16px}
+.check b{display:block;font-weight:650}
+.check span{color:var(--ink-2);font-size:14px}
+input[type=range]{width:100%;accent-color:var(--current)}
+.range-ends{display:flex;justify-content:space-between;font-size:12.5px;color:var(--ink-2)}
+.val{font-weight:700;font-size:17px}
+
+/* drawer */
+.scrim{position:fixed;inset:0;background:rgba(21,36,44,.28);opacity:0;pointer-events:none;transition:opacity .2s}
+.scrim.open{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(560px,100%);background:var(--paper);border-left:1px solid var(--rule);
+  transform:translateX(100%);transition:transform .25s ease;display:flex;flex-direction:column;z-index:5}
+.drawer.open{transform:none}
+@media (prefers-reduced-motion:reduce){.drawer,.scrim{transition:none}}
+.drawer header{padding:24px 28px 8px}
+.drawer header h2{margin:0;font-size:24px;letter-spacing:-.02em}
+.drawer .body{padding:0 28px 24px;overflow:auto;flex:1}
+.drawer footer{padding:16px 28px;border-top:1px solid var(--rule);display:flex;gap:10px;align-items:center}
+.drawer footer .spacer{flex:1}
+.step{display:grid;grid-template-columns:30px 1fr;gap:4px 10px;margin-top:26px}
+.step>.n{width:24px;height:24px;border-radius:50%;border:1.5px solid var(--ink);display:grid;place-items:center;font-size:13px;font-weight:700;margin-top:1px}
+.step>h3{margin:0;font-size:16.5px;font-weight:700;align-self:center}
+.step>.c{grid-column:2}
+.test{margin-top:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.result{font-size:14px}
+.result.ok{color:var(--current-deep)}
+.result.bad{color:var(--fault)}
+details.figs{margin-top:16px;border-top:1px solid var(--rule);padding-top:10px}
+details.figs summary{cursor:pointer;font-size:14px;font-weight:600}
+.confirm{font-size:14px}
+.error{color:var(--fault);font-size:14px}
+
+/* routing page */
+.panel{border-top:1px solid var(--rule);padding:20px 0 6px;display:grid;grid-template-columns:260px 1fr;gap:28px}
+.panel>.lbl b{display:block;font-weight:700;font-size:16px}
+.panel>.lbl span{font-size:13.5px;color:var(--ink-2)}
+.dist td{padding:6px 8px}
+.dist input{width:90px;text-align:right}
+.savebar{position:sticky;bottom:0;background:var(--paper);border-top:1px solid var(--rule);padding:14px 0;margin-top:24px;display:flex;gap:12px;align-items:center}
+
+.toast{position:fixed;right:24px;bottom:22px;background:var(--ink);color:#fff;padding:10px 16px;border-radius:var(--r);font-size:14px;
+  opacity:0;transform:translateY(8px);transition:opacity .2s,transform .2s;pointer-events:none}
+.toast.show{opacity:1;transform:none}
+.banner{background:var(--paper-2);border-left:3px solid var(--buoy);padding:10px 14px;font-size:14px;margin-bottom:20px}
+
+/* sign-in */
+.gate{position:fixed;inset:0;background:var(--paper);z-index:20;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(340px,1fr)}
+.gate .art{border-right:1px solid var(--rule);position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;padding:44px}
+.gate .art svg{position:absolute;inset:0;width:100%;height:100%}
+.gate .art b{position:relative;font-size:64px;font-weight:820;letter-spacing:-.045em;line-height:.95}
+.gate .art p{position:relative;color:var(--ink-2);max-width:38ch;margin:14px 0 0}
+.gate form{align-self:center;padding:44px;max-width:440px;width:100%}
+.gate h1{font-size:28px}
+.gate .btn{width:100%;padding:11px;margin-top:22px}
+@media (max-width:820px){.gate{grid-template-columns:1fr}.gate .art{min-height:200px;border-right:0;border-bottom:1px solid var(--rule);padding:24px}.gate .art b{font-size:42px}.gate form{padding:28px 22px}}
+.who{font-size:13px;color:var(--ink-2);padding:0 24px 10px}
+.who button{all:unset;cursor:pointer;color:var(--current);font-weight:600;margin-left:6px}
+.who button:focus-visible{outline:2px solid var(--current)}
+.keyform{display:grid;grid-template-columns:1.2fr 1fr 1.6fr auto;gap:12px;align-items:end;margin-top:14px}
+.keyform label.f{margin-top:0}
+@media (max-width:820px){.keyform{grid-template-columns:1fr}}
+.pwform{max-width:420px}
+
+[hidden]{display:none!important}
+
+@media (max-width:820px){
+  body{grid-template-columns:1fr}
+  .rail{position:static;height:auto;flex-direction:row;align-items:center;padding:14px 16px;border-right:0;border-bottom:1px solid var(--rule);overflow-x:auto}
+  .mark{padding:0 16px 0 0}.mark svg{display:none}.mark b{font-size:21px}
+  .nav{flex-direction:row;padding:0}.source{display:none}
+  main{padding:24px 18px 80px}
+  .figures{grid-template-columns:1fr 1fr}.figures div:nth-child(3){border-left:0;padding-left:0}
+  .figures div:nth-child(n+3){border-top:1px solid var(--rule)}
+  .panel{grid-template-columns:1fr;gap:10px}
+  .row4{grid-template-columns:1fr 1fr}
+  .toast{right:16px;left:16px}
+  .map{overflow-x:auto;margin:6px 0 0}.map svg{min-width:760px}
+  .hide-sm{display:none}
+}
+</style>
+</head>
+<body>
+<nav class="rail" aria-label="Sections">
+  <div class="mark"><b>Humboldt</b>
+    <svg width="96" height="10" viewBox="0 0 96 10" aria-hidden="true"><path d="M1 6 C 13 1, 22 9, 34 5 S 58 1, 70 5 S 88 9, 95 4" fill="none" stroke="var(--current)" stroke-width="2" stroke-linecap="round"/></svg>
+  </div>
+  <div class="nav">
+    <button data-view="fleet" aria-current="page">Fleet</button>
+    <button data-view="connectors">Connectors</button>
+    <button data-view="routing">Routing</button>
+    <button data-view="decisions">Decisions</button>
+    <button data-view="settings">Settings</button>
+  </div>
+  <div class="source" id="source"><div class="who" id="who" hidden style="padding:0 0 10px"></div><i></i><span>Connecting…</span></div>
+</nav>
+
+<main id="main">
+  <div class="banner" id="banner" hidden></div>
+
+  <!-- Fleet -->
+  <section id="view-fleet">
+    <div class="head">
+      <div><h1>Fleet</h1><p class="lede">Where requests are going right now. Line weight shows each server's share of recent traffic from each caller region.</p></div>
+    </div>
+    <div class="map" id="map"></div>
+    <div class="figures" id="figures"></div>
+    <div class="pilot" id="pilot" hidden></div>
+    <h2>Servers</h2>
+    <table id="servers"></table>
+  </section>
+
+  <!-- Connectors -->
+  <section id="view-connectors" hidden>
+    <div class="head">
+      <div><h1>Connectors</h1><p class="lede">Each connector is one inference endpoint the router can send requests to: your own GPU servers, or a provider's API for spillover.</p></div>
+      <button class="btn primary" id="add-connector">Add connector</button>
+    </div>
+    <table id="connectors"></table>
+  </section>
+
+  <!-- Routing -->
+  <section id="view-routing" hidden>
+    <div class="head"><div><h1>Routing</h1><p class="lede">How the router chooses a server for each request. Changes apply to new requests as soon as you save.</p></div></div>
+    <form id="routing-form" novalidate></form>
+  </section>
+
+  <!-- Settings -->
+  <section id="view-settings" hidden>
+    <div class="head"><div><h1>Settings</h1><p class="lede">API keys for providers and endpoints, and your account.</p></div></div>
+    <h2>API keys</h2>
+    <p class="muted" style="max-width:64ch;margin:0">Keys are stored on the gateway in a file only it can read, never in the config file. After saving, only the last four characters are shown.</p>
+    <table id="keys" style="margin-top:14px"></table>
+    <form class="keyform" id="key-form" novalidate autocomplete="off">
+      <div><label class="f" for="k-name">Name</label><input id="k-name" type="text" placeholder="Together production"></div>
+      <div><label class="f" for="k-provider">Provider</label><select id="k-provider"></select></div>
+      <div><label class="f" for="k-key">Key</label><input id="k-key" type="password" spellcheck="false" autocomplete="new-password"></div>
+      <button class="btn primary" type="submit">Save key</button>
+    </form>
+    <p class="error" id="k-error" role="alert"></p>
+    <h2>Account</h2>
+    <p class="muted" id="acct-line" style="margin:0"></p>
+    <form class="pwform" id="pw-form" novalidate>
+      <label class="f" for="pw-cur">Current password</label><input id="pw-cur" type="password" autocomplete="current-password">
+      <label class="f" for="pw-new">New password</label><input id="pw-new" type="password" autocomplete="new-password">
+      <div class="hint">At least 10 characters. Other sessions are signed out when you change it.</div>
+      <div style="display:flex;gap:10px;margin-top:16px"><button class="btn" type="submit">Change password</button></div>
+      <p class="error" id="pw-error" role="alert"></p>
+    </form>
+  </section>
+
+  <!-- Decisions -->
+  <section id="view-decisions" hidden>
+    <div class="head"><div><h1>Decisions</h1><p class="lede">The most recent routing decisions and the reason for each. Prompt content is never stored.</p></div></div>
+    <table id="decisions"></table>
+  </section>
+</main>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" hidden>
+  <header><h2 id="drawer-title">Add connector</h2></header>
+  <form class="body" id="connector-form" novalidate autocomplete="off">
+    <div class="step"><span class="n">1</span><h3>Endpoint</h3><div class="c">
+      <label class="f" for="c-provider">Provider</label>
+      <select id="c-provider"></select>
+      <label class="f" for="c-url">Address</label>
+      <input id="c-url" type="url" placeholder="https://…" spellcheck="false">
+      <div class="hint" id="c-url-hint"></div>
+      <label class="f" for="c-cred">API key</label>
+      <select id="c-cred"></select>
+      <div class="hint">Keys are kept in <a href="#" data-go="settings">Settings</a>. Add one there, then choose it here.</div>
+      <div class="test"><button type="button" class="btn" id="c-test">Test connection</button><span class="result" id="c-test-result" role="status"></span></div>
+    </div></div>
+
+    <div class="step"><span class="n">2</span><h3>Hardware and model</h3><div class="c">
+      <div class="row">
+        <div><label class="f" for="c-gpu">GPU</label><select id="c-gpu"></select></div>
+        <div><label class="f" for="c-count">GPUs per server</label><input id="c-count" type="number" min="1" max="64"></div>
+      </div>
+      <label class="f" for="c-model">Model</label>
+      <select id="c-model"></select>
+      <div class="hint" id="c-model-hint">Test the connection to list the models this endpoint actually serves.</div>
+      <details class="figs"><summary>Routing figures</summary>
+        <div class="hint" id="c-est-note"></div>
+        <div class="row4">
+          <div><label class="f" for="c-slots">Parallel requests</label><input id="c-slots" type="number" min="1"></div>
+          <div><label class="f" for="c-prefill">Prompt tokens/s</label><input id="c-prefill" type="number" min="1"></div>
+          <div><label class="f" for="c-decode">Output tokens/s</label><input id="c-decode" type="number" min="1"></div>
+          <div><label class="f" for="c-cache">Cache tokens</label><input id="c-cache" type="number" min="1000" step="1000"></div>
+        </div>
+      </details>
+    </div></div>
+
+    <div class="step"><span class="n">3</span><h3>Placement</h3><div class="c">
+      <div class="row">
+        <div><label class="f" for="c-name">Name</label><input id="c-name" type="text" spellcheck="false" placeholder="lon-3"></div>
+        <div><label class="f" for="c-site">Site</label><select id="c-site"></select></div>
+      </div>
+      <div id="c-newsite-wrap" hidden><label class="f" for="c-newsite">New site name</label><input id="c-newsite" type="text" placeholder="amsterdam"></div>
+      <label class="f">Role</label>
+      <label class="check"><input type="radio" name="c-tier" value="own" checked><div><b>Our capacity</b><span>Takes normal traffic.</span></div></label>
+      <label class="check"><input type="radio" name="c-tier" value="partner"><div><b>Spillover</b><span>Used only when our capacity would miss the latency target.</span></div></label>
+      <label class="f" for="c-cost">Cost per GPU-hour, optional</label>
+      <input id="c-cost" type="number" min="0" step="0.01" placeholder="2.50">
+    </div></div>
+    <p class="error" id="c-error" role="alert"></p>
+  </form>
+  <footer>
+    <button type="button" class="btn danger" id="c-remove" hidden>Remove</button>
+    <span class="confirm" id="c-confirm" hidden>Requests stop going here at once. <button type="button" class="btn danger" id="c-remove-yes">Remove connector</button> <button type="button" class="btn quiet" id="c-remove-no">Keep</button></span>
+    <span class="spacer"></span>
+    <button type="button" class="btn quiet" id="c-cancel">Cancel</button>
+    <button type="button" class="btn primary" id="c-save">Add connector</button>
+  </footer>
+</aside>
+<div class="toast" id="toast" role="status"></div>
+
+<div class="gate" id="gate" hidden>
+  <div class="art" aria-hidden="true"><svg id="gate-art" preserveAspectRatio="none"></svg><b>Humboldt</b><p>Routing for AI inference: every request to the server that will answer it soonest.</p></div>
+  <form id="gate-form" novalidate>
+    <h1 id="gate-title">Sign in</h1>
+    <p class="lede" id="gate-lede"></p>
+    <div id="gate-code-wrap" hidden><label class="f" for="g-code">Setup code</label><input id="g-code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="1234-5678"><div class="hint">Printed in the gateway's log when it started.</div></div>
+    <label class="f" for="g-user">Username</label><input id="g-user" type="text" autocomplete="username" spellcheck="false" autocapitalize="off">
+    <label class="f" for="g-pass">Password</label><input id="g-pass" type="password" autocomplete="current-password">
+    <div id="g-pass2-wrap" hidden><label class="f" for="g-pass2">Repeat password</label><input id="g-pass2" type="password" autocomplete="new-password"><div class="hint">At least 10 characters.</div></div>
+    <button class="btn primary" type="submit" id="gate-submit">Sign in</button>
+    <p class="error" id="gate-error" role="alert"></p>
+  </form>
+</div>
+
+<script>
+"use strict";
+const DEMO_CATALOG = __DEMO_CATALOG__;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+const fmt = (n, d=0) => n == null || Number.isNaN(n) ? "–" : Number(n).toLocaleString("en-GB", {maximumFractionDigits:d, minimumFractionDigits:d});
+
+const S = { live:false, catalog:null, connectors:[], routing:null, stats:null, decisions:[], credentials:[], view:"fleet", username:null };
+
+// ------------------------------------------------------------------ demo gateway
+// Used when no gateway answers (the page opened on its own). Same API shape as the real one.
+const demo = (() => {
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const connectors = [
+    {name:"lon-1",url:"http://10.20.0.11:8000",site:"london",tier:"own",provider:"vllm",gpu:"H100-80G",gpu_count:1,model:"meta-llama/Llama-3.1-8B-Instruct",slots:16,prefill_tps:6180,decode_tps:83.8,cache_tokens:427246,cost_per_hour:2.5,has_key:false,healthy:true,inflight:0},
+    {name:"lon-2",url:"http://10.20.0.12:8000",site:"london",tier:"own",provider:"vllm",gpu:"H100-80G",gpu_count:1,model:"meta-llama/Llama-3.1-8B-Instruct",slots:16,prefill_tps:6180,decode_tps:83.8,cache_tokens:427246,cost_per_hour:2.5,has_key:false,healthy:true,inflight:0},
+    {name:"va-1",url:"http://10.40.0.11:8000",site:"virginia",tier:"own",provider:"vllm",gpu:"H200-141G",gpu_count:1,model:"meta-llama/Llama-3.1-8B-Instruct",slots:16,prefill_tps:6180,decode_tps:120,cache_tokens:846099,cost_per_hour:3.2,has_key:false,healthy:true,inflight:0},
+    {name:"va-2",url:"http://10.40.0.12:8000",site:"virginia",tier:"own",provider:"vllm",gpu:"H200-141G",gpu_count:1,model:"meta-llama/Llama-3.1-8B-Instruct",slots:16,prefill_tps:6180,decode_tps:120,cache_tokens:846099,cost_per_hour:3.2,has_key:false,healthy:true,inflight:0},
+    {name:"spill-together",url:"https://api.together.xyz",site:"frankfurt",tier:"partner",provider:"together",gpu:"api",gpu_count:1,model:"meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo",slots:16,prefill_tps:4000,decode_tps:50,cache_tokens:200000,cost_per_hour:null,credential:"together-production",has_key:true,healthy:true,inflight:0},
+  ];
+  const creds = [{id:"together-production",name:"Together production",provider:"together",ending:"9f2c",added:Date.now()/1000-86400*3}];
+  const routing = {policy:"humboldt",ttft_slo_s:2,load_weight:0.25,default_region:"london",spillover:true,
+    ab_test:{enabled:true,treatment_pct:50,control_policy:"geo_round_robin"},regions:["frankfurt","london","virginia"],
+    rtt_ms:[["london","london",2],["london","virginia",75],["london","frankfurt",15],["frankfurt","london",15],["frankfurt","virginia",90],
+            ["frankfurt","frankfurt",2],["virginia","london",75],["virginia","virginia",2],["virginia","frankfurt",90]].map(([region,site,ms])=>({region,site,ms}))};
+  const decisions = [], sessions = new Map();
+  let n = 0;
+  const rtt = (r, s) => (routing.rtt_ms.find(x => x.region === r && x.site === s) || {ms:100}).ms;
+  function tick() {
+    const live = connectors.filter(c => c.healthy);
+    for (const c of connectors) c.inflight = Math.max(0, Math.round(c.inflight + rnd(-2.4, 2.4) + (c.tier === "own" ? 0.15 : -0.4)));
+    for (let k = 0; k < 3; k++) {
+      const u = Math.random(), region = u < .4 ? "london" : u < .65 ? "frankfurt" : "virginia";
+      let sid = "s" + Math.floor(rnd(0, 60)), b = sessions.get(sid), reason, cached = 0;
+      const own = live.filter(c => c.tier === "own");
+      if (b && live.includes(b) && Math.random() < .9) { cached = Math.round(rnd(1500, 12000)); reason = `lowest expected TTFT, reuses ~${cached} cached tokens`; }
+      else if (routing.spillover && Math.random() < .05 && live.some(c => c.tier === "partner")) { b = live.find(c => c.tier === "partner"); reason = "spillover: own capacity would miss SLO"; }
+      else { b = own.slice().sort((x, y) => rtt(region, x.site) + x.inflight * 3 - (rtt(region, y.site) + y.inflight * 3))[0]; reason = "lowest expected TTFT"; }
+      if (!b) continue;
+      sessions.set(sid, b);
+      decisions.push({t: Date.now() / 1000, session: sid.padEnd(8, "0"), region, arm: routing.ab_test.enabled && Math.random() < .5 ? routing.ab_test.control_policy : routing.policy,
+        backend: b.name, reason, est_ttft_s: +(rtt(region, b.site) / 1000 + rnd(.05, .5)).toFixed(3), est_cached_tokens: cached});
+      n++;
+    }
+    while (decisions.length > 500) decisions.shift();
+  }
+  for (let i = 0; i < 80; i++) tick();
+  setInterval(tick, 900);
+
+  function estimate(gpu, model, count) {
+    const g = S.catalog.gpus.find(x => x.id === gpu), m = S.catalog.models.find(x => x.id === model);
+    if (!g || !m || !g.mem_gb) return {slots:16,prefill_tps:4000,decode_tps:50,cache_tokens:200000,gpu_count:count||1,
+      note: g && !g.mem_gb ? "General defaults for a managed API. The router refines its view from live timings." : "This model isn't in the catalogue, so these are general defaults. Edit them if you have measured numbers."};
+    const need = Math.ceil(m.weights_gb * 1.25 / g.mem_gb), auto = Math.max(1, 2 ** Math.ceil(Math.log2(need)));
+    const N = count || auto, free = Math.max(0, N * g.mem_gb * .9 - m.weights_gb), cache = Math.floor(free * 1e9 / m.kv_bytes);
+    const slots = cache > 200000 ? 16 : 8;
+    return {slots, prefill_tps: Math.round(.4 * N * g.tflops * 1e12 / (2 * m.params_b * 1e9) / (slots / 4) / 10) * 10,
+      decode_tps: Math.round(Math.min(.4 * N * g.bw_tbs * 1e12 / (m.weights_gb * 1e9), 150) * 10) / 10, cache_tokens: cache, gpu_count: N,
+      note: "Estimated from GPU and model. Edit if you have measured numbers."};
+  }
+
+  async function handle(method, path, body) {
+    await new Promise(r => setTimeout(r, 120));
+    const [p, q] = path.split("?"), params = new URLSearchParams(q || "");
+    if (p === "/humboldt/connectors" && method === "GET") return structuredClone(connectors);
+    if (p === "/humboldt/auth/status") return {configured:true, signed_in:true, username:"demo"};
+    if (p === "/humboldt/catalog") return DEMO_CATALOG;
+    if (p === "/humboldt/credentials" && method === "GET") return creds.map(c => ({...c, used_by: connectors.filter(x => x.credential === c.id).map(x => x.name)}));
+    if (p === "/humboldt/credentials" && method === "POST") {
+      if (!body.name) throw new Error("Give the key a name, such as Together production.");
+      if (!body.key || body.key.length < 8) throw new Error("Paste the full API key.");
+      let id = body.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "key", i = 2, base = id;
+      while (creds.some(c => c.id === id)) id = `${base}-${i++}`;
+      const c = {id, name: body.name, provider: body.provider, ending: body.key.slice(-4), added: Date.now() / 1000};
+      creds.push(c); return {...c, used_by: []};
+    }
+    let km = p.match(/^\/humboldt\/credentials\/([\w-]+)$/);
+    if (km && method === "DELETE") {
+      const users = connectors.filter(x => x.credential === km[1]).map(x => x.name);
+      if (users.length) throw new Error(`In use by ${users.join(", ")}. Choose another key for them first.`);
+      creds.splice(creds.findIndex(c => c.id === km[1]), 1); return {ok:true};
+    }
+    if (p === "/humboldt/auth/password") throw new Error("Password changes need a running gateway.");
+    if (p === "/humboldt/auth/logout") return {ok:true};
+    if (p === "/humboldt/connectors/test") {
+      await new Promise(r => setTimeout(r, 500));
+      if (!/^https?:\/\//.test(body.url || "")) return {ok:false, error:"Enter an address starting with http:// or https://"};
+      const prov = S.catalog.providers.find(x => x.id === body.provider);
+      if (prov && prov.kind === "api" && !body.credential) return {ok:false, latency_ms:Math.round(rnd(40, 90)), error:"This endpoint needs an API key. Add one in Settings, then choose it here."};
+      const models = prov && prov.kind === "api"
+        ? ["meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo","meta-llama/Llama-3.3-70B-Instruct-Turbo","Qwen/Qwen2.5-72B-Instruct-Turbo","mistralai/Mixtral-8x7B-Instruct-v0.1"]
+        : ["meta-llama/Llama-3.1-8B-Instruct"];
+      return {ok:true, latency_ms: Math.round(rnd(8, 95)), models};
+    }
+    let m = p.match(/^\/humboldt\/connectors\/([\w-]+)$/);
+    if (m && method === "PUT") {
+      const i = connectors.findIndex(c => c.name === m[1]), prev = i >= 0 ? connectors[i] : {healthy:true, inflight:0};
+      const c = {...prev, ...body, name:m[1], has_key: !!body.credential};
+      if (i >= 0) connectors[i] = c; else connectors.push(c);
+      if (!routing.regions.includes(c.site) && !routing.rtt_ms.some(r => r.site === c.site))
+        for (const r of routing.regions) routing.rtt_ms.push({region:r, site:c.site, ms:50});
+      routing.spillover = connectors.some(x => x.tier === "partner");
+      return c;
+    }
+    if (m && method === "DELETE") {
+      const i = connectors.findIndex(c => c.name === m[1]);
+      if (i < 0) throw new Error(`No connector called ${m[1]}`);
+      connectors.splice(i, 1); routing.spillover = connectors.some(x => x.tier === "partner");
+      return {ok:true};
+    }
+    if (p === "/humboldt/routing" && method === "GET") return structuredClone(routing);
+    if (p === "/humboldt/routing" && method === "PUT") {
+      Object.assign(routing, structuredClone(body));
+      if (body.rtt_ms) for (const row of body.rtt_ms) { const r = routing.rtt_ms.find(x => x.region === row.region && x.site === row.site); if (r) r.ms = row.ms; }
+      return structuredClone(routing);
+    }
+    if (p === "/humboldt/stats") {
+      const arm = (ttft, hit) => ({requests: Math.round(n / 2), errors: 0, ttft_p50_s: ttft * .38, ttft_p95_s: ttft * rnd(.97, 1.03), e2e_p50_s: 3.1,
+        router_overhead_p50_ms: rnd(.5, .7), router_overhead_p99_ms: rnd(2.2, 3), cache_hit_rate: hit});
+      const arms = {[routing.policy]: arm(.71, .91)};
+      if (routing.ab_test.enabled) arms[routing.ab_test.control_policy] = arm(1.68, .82);
+      return {arms, backends: connectors.map(c => ({name:c.name, site:c.site, tier:c.tier, healthy:c.healthy, inflight:c.inflight})),
+        ab_ttft_p95_change: routing.ab_test.enabled ? {relative_change:-.58, ci95_low:-.63, ci95_high:-.52} : undefined};
+    }
+    if (p === "/humboldt/decisions") return decisions.slice(-(+params.get("n") || 50));
+    if (p === "/humboldt/estimate") return estimate(params.get("gpu"), params.get("model"), +params.get("gpu_count") || null);
+    throw new Error("Not available in demo");
+  }
+  return {handle};
+})();
+
+// ------------------------------------------------------------------ api
+async function api(method, path, body) {
+  if (!S.live) return demo.handle(method, path, body);
+  const headers = {"content-type": "application/json", "x-humboldt-console": "1"};
+  const r = await fetch(path, {method, headers, body: body ? JSON.stringify(body) : undefined, credentials: "same-origin"});
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401 && !path.startsWith("/humboldt/auth/")) { showGate(); throw new Error("Sign in to continue."); }
+  if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : `The gateway answered ${r.status}.`);
+  return data;
+}
+async function detect() {
+  try {
+    const r = await fetch("/humboldt/auth/status", {cache: "no-store", credentials: "same-origin"});
+    if (r.ok && (r.headers.get("content-type") || "").includes("json")) { S.live = true; return r.json(); }
+  } catch (e) { /* no gateway */ }
+  return {configured: true, signed_in: true, username: "demo"};
+}
+
+// ------------------------------------------------------------------ sign-in gate
+let gateMode = "login";
+function gateArt() {
+  const W = 800, H = 900; let seed = 11; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  let out = "";
+  for (let k = 0; k < 26; k++) {
+    const y0 = 20 + k * 34, amp = 10 + r() * 26, ph = r() * 6.28, f = 1 + r() * 1.6;
+    let d = `M0 ${y0}`;
+    for (let x = 0; x <= W; x += 20) d += ` L${x} ${(y0 + Math.sin(x / W * f * 6.28 + ph) * amp + Math.sin(x / 61 + k * .7) * 5).toFixed(1)}`;
+    out += `<path d="${d}" fill="none" stroke="${k % 6 === 3 ? "var(--current)" : "var(--contour)"}" stroke-width="${k % 6 === 3 ? 2 : 1}"/>`;
+  }
+  $("#gate-art").setAttribute("viewBox", `0 0 ${W} ${H}`); $("#gate-art").innerHTML = out;
+}
+function showGate(status) {
+  gateMode = status && !status.configured ? "setup" : "login";
+  const setup = gateMode === "setup";
+  $("#gate-title").textContent = setup ? "Create the admin account" : "Sign in";
+  $("#gate-lede").textContent = setup ? "This gateway has no account yet. Choose a username and password for the console." : "Sign in to manage routing, connectors and keys.";
+  $("#gate-code-wrap").hidden = !setup; $("#g-pass2-wrap").hidden = !setup;
+  $("#g-pass").autocomplete = setup ? "new-password" : "current-password";
+  $("#gate-submit").textContent = setup ? "Create account" : "Sign in";
+  $("#gate-error").textContent = "";
+  gateArt(); $("#gate").hidden = false;
+  (setup ? $("#g-code") : $("#g-user")).focus();
+}
+async function submitGate(e) {
+  e.preventDefault();
+  const err = $("#gate-error"), btn = $("#gate-submit"); err.textContent = "";
+  const username = $("#g-user").value.trim(), password = $("#g-pass").value;
+  if (!username || !password) { err.textContent = "Enter a username and password."; return; }
+  if (gateMode === "setup" && password !== $("#g-pass2").value) { err.textContent = "The passwords don't match."; $("#g-pass2").focus(); return; }
+  btn.disabled = true;
+  try {
+    const path = gateMode === "setup" ? "/humboldt/auth/setup" : "/humboldt/auth/login";
+    const r = await api("POST", path, {username, password, setup_code: $("#g-code").value.trim()});
+    S.username = r.username; $("#g-pass").value = ""; $("#g-pass2").value = "";
+    $("#gate").hidden = true; await start();
+  } catch (x) { err.textContent = x.message; }
+  btn.disabled = false;
+}
+
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("show"), 2600);
+}
+
+// ------------------------------------------------------------------ helpers
+const gpuLabel = id => (S.catalog.gpus.find(g => g.id === id) || {}).label || (id || "–");
+const modelLabel = id => (S.catalog.models.find(m => m.id === id) || {}).label || (id ? id.split("/").pop() : "–");
+const providerLabel = id => (S.catalog.providers.find(p => p.id === id) || {}).label || id || "–";
+const policyName = id => ({humboldt:"Humboldt", geo_round_robin:"Nearest site, then take turns", least_loaded:"Least loaded", round_robin:"Take turns"}[id] || id);
+const host = u => { try { return new URL(u).host; } catch (e) { return u; } };
+const sites = () => [...new Set([...S.connectors.map(c => c.site), ...(S.routing ? S.routing.rtt_ms.map(r => r.site) : [])])].sort();
+
+// ------------------------------------------------------------------ fleet map
+function contours(W, H) {
+  // fixed pseudo-random isolines; a quiet chart texture behind the routes
+  let seed = 7; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  let out = "";
+  for (let k = 0; k < 9; k++) {
+    const y0 = 20 + k * (H - 40) / 8, amp = 6 + r() * 14, ph = r() * 6.28, f = 1.5 + r() * 1.5;
+    let d = `M0 ${y0.toFixed(1)}`;
+    for (let x = 0; x <= W; x += 30) d += ` L${x} ${(y0 + Math.sin(x / W * f * 6.28 + ph) * amp + Math.sin(x / 97 + k) * 3).toFixed(1)}`;
+    out += `<path class="contour" d="${d}"/>`;
+  }
+  return out;
+}
+
+function renderMap() {
+  const W = 1000, regions = ["london", "frankfurt", "virginia"].filter(r => !S.routing || S.routing.regions.includes(r));
+  for (const r of (S.routing ? S.routing.regions : [])) if (!regions.includes(r)) regions.push(r);
+  const bySite = {};
+  for (const c of S.connectors) (bySite[c.site] ||= []).push(c);
+  const siteNames = Object.keys(bySite).sort((a, b) => (bySite[a][0].tier === "partner") - (bySite[b][0].tier === "partner") || a.localeCompare(b));
+  const rows = siteNames.reduce((n, s) => n + bySite[s].length, 0) + siteNames.length * .8;
+  const H = Math.max(330, 60 + rows * 38);
+  const rx = 150, sx = 700;
+  const regionY = {}; regions.forEach((r, i) => regionY[r] = 60 + i * (H - 120) / Math.max(1, regions.length - 1));
+  const srvY = {}; let y = 50;
+  const siteBlocks = siteNames.map(s => {
+    const top = y; bySite[s].forEach(c => { srvY[c.name] = y + 20; y += 38; }); y += 30;
+    return {s, top, bottom: y - 48};
+  });
+  // traffic shares from recent decisions
+  const recent = S.decisions.slice(-300), counts = {}, perRegion = {};
+  for (const d of recent) { const k = d.region + "|" + d.backend; counts[k] = (counts[k] || 0) + 1; perRegion[d.region] = (perRegion[d.region] || 0) + 1; }
+  let routes = "";
+  for (const r of regions) for (const c of S.connectors) {
+    const k = r + "|" + c.name, share = perRegion[r] ? (counts[k] || 0) / perRegion[r] : 0;
+    if (!share) continue;
+    const y1 = regionY[r], y2 = srvY[c.name], mx = (rx + sx) / 2;
+    routes += `<path class="route ${c.tier === "partner" ? "partner" : ""}" d="M${rx + 10} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${sx - 12} ${y2}" style="stroke-width:${(1 + share * 11).toFixed(1)}px;opacity:${(.35 + share * .65).toFixed(2)}"><title>${esc(cap(r))} → ${esc(c.name)}: ${Math.round(share * 100)}% of recent requests</title></path>`;
+  }
+  const regionsSvg = regions.map(r => `<circle class="region-dot" cx="${rx}" cy="${regionY[r]}" r="7"/>
+    <text class="t-region" x="${rx - 18}" y="${regionY[r] + 2}" text-anchor="end">${esc(cap(r))}</text>
+    <text class="t-sub" x="${rx - 18}" y="${regionY[r] + 20}" text-anchor="end">${perRegion[r] ? `${perRegion[r]} recent requests` : "No recent requests"}</text>`).join("");
+  const sitesSvg = siteBlocks.map(b => `<line class="site-line" x1="${sx + 26}" x2="${sx + 26}" y1="${b.top + 12}" y2="${b.bottom + 28}"/>
+    <text class="t-site" x="${sx + 40}" y="${b.top + 4}">${esc(cap(b.s))}${bySite[b.s][0].tier === "partner" ? ", spillover" : ""}</text>` +
+    bySite[b.s].map(c => `<circle class="srv ${c.tier === "partner" ? "partner" : ""} ${c.healthy === false ? "down" : ""}" cx="${sx}" cy="${srvY[c.name]}" r="9"/>
+      <line x1="${sx + 9}" x2="${sx + 26}" y1="${srvY[c.name]}" y2="${srvY[c.name]}" stroke="var(--ink)" stroke-width="1"/>
+      <text class="t-srv" x="${sx + 40}" y="${srvY[c.name] + 5}">${esc(c.name)}</text>
+      <text class="${c.healthy === false ? "t-down" : "t-sub"}" x="${sx + 40 + c.name.length * 8.6 + 12}" y="${srvY[c.name] + 5}">${c.healthy === false ? "Not responding" : esc(c.gpu === "api" ? providerLabel(c.provider) : `${c.gpu_count > 1 ? c.gpu_count + " × " : ""}${gpuLabel(c.gpu).replace("NVIDIA ", "")}`)}</text>`).join("")).join("");
+  const empty = S.connectors.length ? "" : `<text class="t-sub" x="${sx}" y="${H / 2}">Add a connector to see routes.</text>`;
+  $("#map").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Traffic from caller regions to servers">${contours(W, H)}${routes}${regionsSvg}${sitesSvg}${empty}</svg>`;
+}
+
+function renderFigures() {
+  const st = S.stats || {arms: {}}, arm = st.arms[S.routing ? S.routing.policy : "humboldt"] || {};
+  const total = Object.values(st.arms).reduce((n, a) => n + (a.requests || 0), 0);
+  $("#figures").innerHTML = [
+    [arm.ttft_p95_s != null ? fmt(arm.ttft_p95_s, 2) + " s" : "–", "p95 time to first token"],
+    [arm.cache_hit_rate != null ? fmt(arm.cache_hit_rate * 100) + "%" : "–", "of prompt tokens reused from cache"],
+    [arm.router_overhead_p50_ms != null ? fmt(arm.router_overhead_p50_ms, 1) + " ms" : "–", "added by the router, median"],
+    [fmt(total), "requests routed since reset"],
+  ].map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join("");
+  const ab = S.routing && S.routing.ab_test, ch = st.ab_ttft_p95_change, p = $("#pilot");
+  if (ab && ab.enabled) {
+    p.hidden = false;
+    p.innerHTML = ch && ch.relative_change != null
+      ? `Pilot comparison, ${ab.treatment_pct}% of conversations on ${esc(policyName(S.routing.policy))}: p95 time to first token <b>${ch.relative_change < 0 ? "down" : "up"} ${fmt(Math.abs(ch.relative_change) * 100)}%</b> against ${esc(policyName(ab.control_policy))} (95% confidence: ${fmt(Math.abs(ch.ci95_high) * 100)}% to ${fmt(Math.abs(ch.ci95_low) * 100)}%).`
+      : `Pilot comparison is on. Results appear once each side has 30 requests.`;
+  } else p.hidden = true;
+}
+
+function renderServers() {
+  if (!S.connectors.length) { $("#servers").innerHTML = `<tr><td class="empty">No servers yet. <a href="#" data-go="connectors">Add a connector</a> to start routing.</td></tr>`; return; }
+  $("#servers").innerHTML = `<tr><th>Server</th><th>Site</th><th class="hide-sm">Hardware</th><th class="hide-sm">Model</th><th>Load</th><th>Status</th></tr>` +
+    S.connectors.map(c => {
+      const pct = Math.min(1, (c.inflight || 0) / (c.slots || 16));
+      return `<tr><td><b>${esc(c.name)}</b>${c.tier === "partner" ? ` <span class="role-spill">spillover</span>` : ""}</td><td>${esc(cap(c.site))}</td>
+      <td class="hide-sm">${c.gpu === "api" ? esc(providerLabel(c.provider)) : `${c.gpu_count > 1 ? c.gpu_count + " × " : ""}${esc(gpuLabel(c.gpu))}`}</td>
+      <td class="hide-sm">${esc(modelLabel(c.model))}</td>
+      <td><span class="load"><i style="width:${(pct * 100).toFixed(0)}%"></i></span><span class="muted">${c.inflight || 0} in flight</span></td>
+      <td><span class="status ${c.healthy === false ? "down" : ""}">${c.healthy === false ? "Not responding" : "Healthy"}</span></td></tr>`;
+    }).join("");
+}
+
+// ------------------------------------------------------------------ connectors
+function renderConnectors() {
+  if (!S.connectors.length) { $("#connectors").innerHTML = `<tr><td class="empty">No connectors yet. Add your first inference endpoint to start routing.</td></tr>`; return; }
+  $("#connectors").innerHTML = `<tr><th>Name</th><th>Endpoint</th><th class="hide-sm">Hardware</th><th class="hide-sm">Model</th><th>Site</th><th>Role</th></tr>` +
+    S.connectors.map(c => `<tr class="click" tabindex="0" data-edit="${esc(c.name)}"><td><b>${esc(c.name)}</b></td>
+      <td>${esc(providerLabel(c.provider))}<div class="dim">${esc(host(c.url))}</div></td>
+      <td class="hide-sm">${c.gpu === "api" ? "Managed" : `${c.gpu_count > 1 ? c.gpu_count + " × " : ""}${esc(gpuLabel(c.gpu))}`}</td>
+      <td class="hide-sm">${esc(modelLabel(c.model))}</td><td>${esc(cap(c.site))}</td>
+      <td>${c.tier === "partner" ? `<span class="role-spill">Spillover</span>` : "Our capacity"}</td></tr>`).join("");
+}
+
+const F = id => $("#c-" + id);
+let editing = null, discovered = [], estDirty = false, lastFocus = null;
+
+function fillSelect(sel, items, value) {
+  sel.innerHTML = items.map(i => i.group
+    ? `<optgroup label="${esc(i.group)}">${i.items.map(o => `<option value="${esc(o.id)}">${esc(o.label)}</option>`).join("")}</optgroup>`
+    : `<option value="${esc(i.id)}">${esc(i.label)}</option>`).join("");
+  if (value != null) sel.value = value;
+}
+function fillModels(value) {
+  const cat = S.catalog.models.map(m => ({id: m.id, label: m.label}));
+  const groups = [];
+  if (discovered.length) groups.push({group: "Served by this endpoint", items: discovered.map(id => ({id, label: id}))});
+  groups.push({group: "Catalogue", items: cat.filter(m => !discovered.includes(m.id))});
+  if (value && !discovered.includes(value) && !cat.some(m => m.id === value)) groups[0].items.unshift({id: value, label: value});
+  fillSelect(F("model"), groups, value || (discovered[0] || cat[0].id));
+}
+function fillSites(value) {
+  const list = sites();
+  fillSelect(F("site"), [...list.map(s => ({id: s, label: cap(s)})), {id: "__new", label: "New site…"}], value && list.includes(value) ? value : (list[0] || "__new"));
+  $("#c-newsite-wrap").hidden = F("site").value !== "__new";
+}
+function providerChanged(keepUrl) {
+  const p = S.catalog.providers.find(x => x.id === F("provider").value) || {};
+  if (!keepUrl) F("url").value = p.url || "";
+  $("#c-url-hint").textContent = p.hint || (p.url ? "Pre-filled for this provider. Change it if you use a regional or private endpoint." : "");
+  if (p.kind === "api" && !keepUrl) F("gpu").value = "api";
+  if (!keepUrl && p.kind === "api") { const k = S.credentials.find(c => c.provider === p.id); if (k) F("cred").value = k.id; }
+}
+async function refreshEstimate(force) {
+  if (estDirty && !force) return;
+  try {
+    const e = await api("GET", `/humboldt/estimate?gpu=${encodeURIComponent(F("gpu").value)}&model=${encodeURIComponent(F("model").value)}${force === "count" ? `&gpu_count=${F("count").value}` : ""}`);
+    if (force !== "count") F("count").value = e.gpu_count;
+    F("slots").value = e.slots; F("prefill").value = e.prefill_tps; F("decode").value = e.decode_tps; F("cache").value = e.cache_tokens;
+    $("#c-est-note").textContent = e.note || "";
+    estDirty = false;
+  } catch (err) { $("#c-est-note").textContent = err.message; }
+}
+
+function openDrawer(c) {
+  editing = c || null; discovered = []; estDirty = !!c;
+  lastFocus = document.activeElement;
+  $("#drawer-title").textContent = c ? `Edit ${c.name}` : "Add connector";
+  $("#c-save").textContent = c ? "Save changes" : "Add connector";
+  $("#c-remove").hidden = !c; $("#c-confirm").hidden = true;
+  $("#c-error").textContent = ""; $("#c-test-result").textContent = ""; $("#c-test-result").className = "result";
+  fillSelect(F("provider"), S.catalog.providers.map(p => ({id: p.id, label: p.label})), c ? c.provider : "vllm");
+  fillSelect(F("gpu"), S.catalog.gpus.map(g => ({id: g.id, label: g.label})), c ? (c.gpu || "H100-80G") : "H100-80G");
+  F("url").value = c ? c.url : "";
+  fillSelect(F("cred"), [{id: "", label: "No key"}, ...S.credentials.map(k => ({id: k.id, label: `${k.name}${k.ending ? ` (…${k.ending})` : ""}`}))], c ? (c.credential || "") : "");
+  providerChanged(!!c);
+  fillModels(c ? c.model : null);
+  fillSites(c ? c.site : null);
+  F("name").value = c ? c.name : ""; F("name").disabled = !!c;
+  F("newsite").value = "";
+  document.querySelector(`input[name=c-tier][value=${c ? c.tier : "own"}]`).checked = true;
+  F("cost").value = c && c.cost_per_hour != null ? c.cost_per_hour : "";
+  if (c) { F("count").value = c.gpu_count; F("slots").value = c.slots; F("prefill").value = c.prefill_tps; F("decode").value = c.decode_tps; F("cache").value = c.cache_tokens; $("#c-est-note").textContent = "Current figures. Change the GPU or model to re-estimate."; }
+  else refreshEstimate(true);
+  const d = $("#drawer"); d.hidden = false;
+  requestAnimationFrame(() => { d.classList.add("open"); $("#scrim").classList.add("open"); (c ? F("url") : F("provider")).focus(); });
+}
+function closeDrawer() {
+  const d = $("#drawer"); d.classList.remove("open"); $("#scrim").classList.remove("open");
+  setTimeout(() => { d.hidden = true; }, 260);
+  if (lastFocus) lastFocus.focus();
+}
+
+async function testConnection() {
+  const out = $("#c-test-result"), btn = $("#c-test");
+  btn.disabled = true; out.className = "result"; out.textContent = "Testing…";
+  try {
+    const r = await api("POST", "/humboldt/connectors/test", {url: F("url").value.trim(), credential: F("cred").value || null, provider: F("provider").value, name: editing && editing.name});
+    if (r.ok) {
+      discovered = r.models || [];
+      out.className = "result ok";
+      out.textContent = `Reached in ${fmt(r.latency_ms)} ms. ${discovered.length ? `${discovered.length} model${discovered.length > 1 ? "s" : ""} available.` : "No model list returned."}`;
+      const keep = F("model").value; fillModels(discovered.includes(keep) ? keep : discovered[0] || keep);
+      $("#c-model-hint").textContent = discovered.length ? "Models this endpoint serves are listed first." : "Choose the model this endpoint serves.";
+      refreshEstimate();
+    } else { out.className = "result bad"; out.textContent = r.error; }
+  } catch (e) { out.className = "result bad"; out.textContent = e.message; }
+  btn.disabled = false;
+}
+
+async function saveConnector() {
+  const err = $("#c-error"); err.textContent = "";
+  const name = (editing ? editing.name : F("name").value.trim().toLowerCase());
+  let site = F("site").value === "__new" ? F("newsite").value.trim().toLowerCase() : F("site").value;
+  const url = F("url").value.trim();
+  if (!/^https?:\/\//.test(url)) { err.textContent = "Enter an address starting with http:// or https://"; F("url").focus(); return; }
+  if (!/^[a-z0-9_-]+$/.test(name)) { err.textContent = "Give it a name using lower-case letters, digits, - or _."; F("name").focus(); return; }
+  if (!editing && S.connectors.some(c => c.name === name)) { err.textContent = `There is already a connector called ${name}.`; F("name").focus(); return; }
+  if (!site) { err.textContent = "Name the new site."; F("newsite").focus(); return; }
+  const body = {url, site, provider: F("provider").value, gpu: F("gpu").value, gpu_count: +F("count").value || 1, model: F("model").value,
+    tier: document.querySelector("input[name=c-tier]:checked").value, slots: +F("slots").value, prefill_tps: +F("prefill").value,
+    decode_tps: +F("decode").value, cache_tokens: +F("cache").value};
+  if (F("cost").value !== "") body.cost_per_hour = +F("cost").value;
+  body.credential = F("cred").value || null;
+  $("#c-save").disabled = true;
+  try {
+    await api("PUT", `/humboldt/connectors/${encodeURIComponent(name)}`, body);
+    closeDrawer(); toast(editing ? `${name} saved` : `${name} added`); await refresh();
+  } catch (e) { err.textContent = e.message; }
+  $("#c-save").disabled = false;
+}
+
+async function removeConnector() {
+  const name = editing.name;
+  try { await api("DELETE", `/humboldt/connectors/${encodeURIComponent(name)}`); closeDrawer(); toast(`${name} removed`); await refresh(); }
+  catch (e) { $("#c-error").textContent = e.message; }
+}
+
+// ------------------------------------------------------------------ routing
+function renderRouting() {
+  const r = S.routing; if (!r) return;
+  const pol = S.catalog.policies;
+  const siteList = sites(), regions = r.regions;
+  const dist = (reg, s) => (r.rtt_ms.find(x => x.region === reg && x.site === s) || {}).ms;
+  $("#routing-form").innerHTML = `
+  <div class="panel"><div class="lbl"><b>How requests are routed</b><span>The policy used for normal traffic.</span></div><div>
+    ${pol.map(p => `<label class="check"><input type="radio" name="policy" value="${p.id}" ${p.id === r.policy ? "checked" : ""}><div><b>${esc(policyName(p.id))}</b><span>${esc(p.description)}</span></div></label>`).join("")}
+  </div></div>
+  <div class="panel"><div class="lbl"><b>Latency target</b><span>p95 time to first token. Spillover starts when your own servers would miss it.</span></div><div>
+    <span class="val" id="slo-val">${fmt(r.ttft_slo_s, 1)} s</span>
+    <input type="range" id="slo" min="0.3" max="5" step="0.1" value="${r.ttft_slo_s}" aria-label="Latency target in seconds">
+    <div class="range-ends"><span>0.3 s</span><span>5 s</span></div>
+  </div></div>
+  <div class="panel"><div class="lbl"><b>Keep conversations together, or spread load</b><span>Higher values move work off busy servers sooner, even if its context must be rebuilt elsewhere.</span></div><div>
+    <span class="val" id="lw-val">${fmt(r.load_weight, 2)}</span>
+    <input type="range" id="lw" min="0" max="1" step="0.05" value="${r.load_weight}" aria-label="Load spreading weight">
+    <div class="range-ends"><span>Keep together</span><span>Spread evenly</span></div>
+  </div></div>
+  <div class="panel"><div class="lbl"><b>Callers without a region</b><span>Used when a request has no X-Client-Region header.</span></div><div>
+    <select id="defregion" style="max-width:260px">${regions.map(x => `<option value="${esc(x)}" ${x === r.default_region ? "selected" : ""}>${esc(cap(x))}</option>`).join("")}</select>
+  </div></div>
+  <div class="panel"><div class="lbl"><b>Pilot comparison</b><span>Split conversations between two policies and measure the difference. Each conversation stays on one side.</span></div><div>
+    <label class="check"><input type="checkbox" id="ab-on" ${r.ab_test.enabled ? "checked" : ""}><div><b>Split traffic</b><span>Results appear on the Fleet page with a 95% confidence range.</span></div></label>
+    <div id="ab-opts" ${r.ab_test.enabled ? "" : "hidden"}>
+      <label class="f" for="ab-pct">Share on the main policy: <span id="ab-pct-val">${r.ab_test.treatment_pct}%</span></label>
+      <input type="range" id="ab-pct" min="5" max="95" step="5" value="${r.ab_test.treatment_pct}">
+      <label class="f" for="ab-ctl">Compare against</label>
+      <select id="ab-ctl" style="max-width:320px">${pol.filter(p => p.id !== "humboldt").map(p => `<option value="${p.id}" ${p.id === r.ab_test.control_policy ? "selected" : ""}>${esc(policyName(p.id))}</option>`).join("")}</select>
+    </div>
+  </div></div>
+  <div class="panel"><div class="lbl"><b>Network distance</b><span>Round trip in milliseconds from each caller region to each site.</span></div><div style="overflow-x:auto">
+    <table class="dist"><tr><th>From</th>${siteList.map(s => `<th class="num">${esc(cap(s))}</th>`).join("")}</tr>
+    ${regions.map(reg => `<tr><td>${esc(cap(reg))}</td>${siteList.map(s => `<td class="num"><input type="number" min="0" step="1" data-reg="${esc(reg)}" data-site="${esc(s)}" value="${dist(reg, s) ?? ""}" aria-label="${esc(cap(reg))} to ${esc(cap(s))} in ms"></td>`).join("")}</tr>`).join("")}
+    </table>
+  </div></div>
+  <div class="savebar"><button type="submit" class="btn primary">Save routing</button><span class="error" id="r-error" role="alert"></span></div>`;
+  const f = $("#routing-form");
+  $("#slo").oninput = e => $("#slo-val").textContent = fmt(+e.target.value, 1) + " s";
+  $("#lw").oninput = e => $("#lw-val").textContent = fmt(+e.target.value, 2);
+  $("#ab-on").onchange = e => $("#ab-opts").hidden = !e.target.checked;
+  $("#ab-pct").oninput = e => $("#ab-pct-val").textContent = e.target.value + "%";
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const body = {policy: f.querySelector("input[name=policy]:checked").value, ttft_slo_s: +$("#slo").value, load_weight: +$("#lw").value,
+      default_region: $("#defregion").value, ab_test: {enabled: $("#ab-on").checked, treatment_pct: +$("#ab-pct").value, control_policy: $("#ab-ctl").value},
+      rtt_ms: [...f.querySelectorAll("input[data-reg]")].filter(i => i.value !== "").map(i => ({region: i.dataset.reg, site: i.dataset.site, ms: +i.value}))};
+    try { S.routing = await api("PUT", "/humboldt/routing", body); toast("Routing saved"); renderFigures(); }
+    catch (err) { $("#r-error").textContent = err.message; }
+  };
+}
+
+// ------------------------------------------------------------------ settings
+function renderSettings() {
+  const t = $("#keys");
+  if (!S.credentials.length) t.innerHTML = `<tr><td class="empty">No keys saved. Add one below, then choose it when you add a connector.</td></tr>`;
+  else t.innerHTML = `<tr><th>Name</th><th>Provider</th><th>Key</th><th class="hide-sm">Added</th><th>Used by</th><th></th></tr>` +
+    S.credentials.map(k => `<tr><td><b>${esc(k.name)}</b></td><td>${esc(providerLabel(k.provider))}</td><td class="muted">${k.ending ? `…${esc(k.ending)}` : "Saved"}</td>
+      <td class="hide-sm muted">${k.added ? new Date(k.added * 1000).toLocaleDateString("en-GB", {day: "numeric", month: "short", year: "numeric"}) : "–"}</td>
+      <td>${k.used_by.length ? esc(k.used_by.join(", ")) : `<span class="dim">Not in use</span>`}</td>
+      <td class="num"><button class="btn quiet" data-delkey="${esc(k.id)}" ${k.used_by.length ? `disabled title="Choose another key for ${esc(k.used_by.join(", "))} first"` : ""}>Delete</button></td></tr>`).join("");
+  const sel = $("#k-provider"); if (!sel.options.length) fillSelect(sel, S.catalog.providers.map(p => ({id: p.id, label: p.label})), "together");
+  $("#acct-line").textContent = S.live ? `Signed in as ${S.username}.` : "Demo data. Account settings need a running gateway.";
+}
+async function saveKey(e) {
+  e.preventDefault(); $("#k-error").textContent = "";
+  try {
+    const k = await api("POST", "/humboldt/credentials", {name: $("#k-name").value.trim(), provider: $("#k-provider").value, key: $("#k-key").value.trim()});
+    $("#k-name").value = ""; $("#k-key").value = ""; toast(`${k.name} saved`);
+    S.credentials = await api("GET", "/humboldt/credentials"); renderSettings();
+  } catch (x) { $("#k-error").textContent = x.message; }
+}
+async function deleteKey(id) {
+  const k = S.credentials.find(c => c.id === id);
+  try { await api("DELETE", `/humboldt/credentials/${encodeURIComponent(id)}`); toast(`${k.name} deleted`); S.credentials = await api("GET", "/humboldt/credentials"); renderSettings(); }
+  catch (x) { $("#k-error").textContent = x.message; }
+}
+async function changePassword(e) {
+  e.preventDefault(); $("#pw-error").textContent = "";
+  try { await api("POST", "/humboldt/auth/password", {current: $("#pw-cur").value, new: $("#pw-new").value}); $("#pw-cur").value = ""; $("#pw-new").value = ""; toast("Password changed"); }
+  catch (x) { $("#pw-error").textContent = x.message; }
+}
+async function signOut() {
+  try { await api("POST", "/humboldt/auth/logout"); } catch (e) { /* already out */ }
+  location.reload();
+}
+
+// ------------------------------------------------------------------ decisions
+function renderDecisions() {
+  const rows = S.decisions.slice(-60).reverse();
+  if (!rows.length) { $("#decisions").innerHTML = `<tr><td class="empty">No requests yet. Send traffic to this gateway's /v1/chat/completions and decisions appear here.</td></tr>`; return; }
+  $("#decisions").innerHTML = `<tr><th>Time</th><th>From</th><th>Sent to</th><th class="hide-sm">Policy</th><th>Why</th><th class="num">Expected first token</th></tr>` +
+    rows.map(d => `<tr><td class="muted">${new Date(d.t * 1000).toLocaleTimeString("en-GB")}</td><td>${esc(cap(d.region))}</td><td><b>${esc(d.backend)}</b></td>
+      <td class="hide-sm muted">${esc(policyName(d.arm))}</td><td>${esc(cap(d.reason || ""))}</td><td class="num">${d.est_ttft_s != null ? fmt(d.est_ttft_s, 2) + " s" : "–"}</td></tr>`).join("");
+}
+
+// ------------------------------------------------------------------ shell
+const VIEWS = ["fleet", "connectors", "routing", "decisions", "settings"];
+function show(view) {
+  S.view = view;
+  for (const v of VIEWS) $("#view-" + v).hidden = v !== view;
+  document.querySelectorAll(".nav button").forEach(b => b.dataset.view === view ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
+  if (view === "routing") renderRouting();
+  draw();
+  try { history.replaceState(null, "", "#" + view); } catch (e) { /* sandboxed */ }
+}
+function draw() {
+  if (S.view === "fleet") { renderMap(); renderFigures(); renderServers(); }
+  if (S.view === "connectors") renderConnectors();
+  if (S.view === "decisions") renderDecisions();
+  if (S.view === "settings") renderSettings();
+}
+async function refresh() {
+  try {
+    const [connectors, routing, stats, decisions, credentials] = await Promise.all([
+      api("GET", "/humboldt/connectors"), S.routing && S.view === "routing" ? Promise.resolve(S.routing) : api("GET", "/humboldt/routing"),
+      api("GET", "/humboldt/stats"), api("GET", "/humboldt/decisions?n=300"), api("GET", "/humboldt/credentials")]);
+    if (S.live) for (const c of connectors) { const b = (stats.backends || []).find(x => x.name === c.name); if (b) Object.assign(c, {healthy: b.healthy, inflight: b.inflight}); }
+    Object.assign(S, {connectors, routing, stats, decisions, credentials});
+    draw();
+  } catch (e) { if (S.live) toast(e.message); }
+}
+
+let started = false;
+async function start() {
+  S.catalog = await api("GET", "/humboldt/catalog");
+  $("#source").classList.toggle("demo", !S.live);
+  $("#source").querySelector("span").textContent = S.live ? `Connected to ${location.host}` : "Demo data. No gateway reachable.";
+  const who = $("#who");
+  if (S.live) { who.hidden = false; who.innerHTML = `Signed in as <b>${esc(S.username)}</b><button id="signout">Sign out</button>`; $("#signout").onclick = signOut; }
+  await refresh();
+  const first = (location.hash || "#fleet").slice(1);
+  show(VIEWS.includes(first) ? first : "fleet");
+  if (!started) { started = true; setInterval(() => { if ($("#drawer").hidden && $("#gate").hidden) refresh(); }, 2000); }
+}
+
+(async function init() {
+  document.querySelectorAll(".nav button").forEach(b => b.onclick = () => show(b.dataset.view));
+  document.addEventListener("click", e => { const a = e.target.closest("[data-go]"); if (a) { e.preventDefault(); if (!$("#drawer").hidden) closeDrawer(); show(a.dataset.go); } });
+  $("#add-connector").onclick = () => openDrawer();
+  $("#connectors").addEventListener("click", e => { const tr = e.target.closest("[data-edit]"); if (tr) openDrawer(S.connectors.find(c => c.name === tr.dataset.edit)); });
+  $("#connectors").addEventListener("keydown", e => { const tr = e.target.closest("[data-edit]"); if (tr && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); tr.click(); } });
+  $("#scrim").onclick = closeDrawer; $("#c-cancel").onclick = closeDrawer;
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#drawer").hidden) closeDrawer(); });
+  F("provider").onchange = () => { providerChanged(false); discovered = []; fillModels(); $("#c-test-result").textContent = ""; refreshEstimate(true); };
+  F("gpu").onchange = () => refreshEstimate(true);
+  F("model").onchange = () => refreshEstimate(true);
+  F("count").onchange = () => refreshEstimate("count");
+  ["slots", "prefill", "decode", "cache"].forEach(k => F(k).oninput = () => { estDirty = true; $("#c-est-note").textContent = "Your figures. Change the GPU or model to re-estimate."; });
+  F("site").onchange = () => { $("#c-newsite-wrap").hidden = F("site").value !== "__new"; if (!$("#c-newsite-wrap").hidden) F("newsite").focus(); };
+  $("#c-test").onclick = testConnection;
+  $("#c-save").onclick = saveConnector;
+  $("#connector-form").onsubmit = e => { e.preventDefault(); saveConnector(); };
+  $("#c-remove").onclick = () => { $("#c-remove").hidden = true; $("#c-confirm").hidden = false; $("#c-remove-no").focus(); };
+  $("#c-remove-no").onclick = () => { $("#c-confirm").hidden = true; $("#c-remove").hidden = false; };
+  $("#c-remove-yes").onclick = removeConnector;
+  $("#gate-form").onsubmit = submitGate;
+  $("#key-form").onsubmit = saveKey;
+  $("#keys").addEventListener("click", e => { const b = e.target.closest("[data-delkey]"); if (b && !b.disabled) deleteKey(b.dataset.delkey); });
+  $("#pw-form").onsubmit = changePassword;
+
+  const status = await detect();
+  S.username = status.username;
+  if (!status.signed_in) { showGate(status); return; }
+  await start();
+})();
+</script>
+</body>
+</html>

@@ -1,5 +1,6 @@
 """End-to-end: real gateway in front of real (mock) OpenAI-compatible servers."""
 import json
+import os
 import socket
 import threading
 import time
@@ -33,15 +34,20 @@ def _serve(app, port):
     raise RuntimeError("server did not start")
 
 
+TOKEN = "test-token-123"
+ADMIN = {"x-humboldt-admin": TOKEN}
+
+
 @pytest.fixture(scope="module")
 def stack():
+    os.environ["HUMBOLDT_TEST_TOKEN"] = TOKEN
     ports = [_port(), _port()]
     servers = [_serve(mock.create_app(f"m{i}", "london", time_scale=0.05), p) for i, p in enumerate(ports)]
     dead = _port()   # nothing listens here
     cfg = GatewayConfig(
         backends=[BackendConfig(f"m{i}", f"http://127.0.0.1:{p}", "london") for i, p in enumerate(ports)]
         + [BackendConfig("dead", f"http://127.0.0.1:{dead}", "london")],
-        allow_policy_override=True, scrape_interval_s=0)
+        allow_policy_override=True, scrape_interval_s=0, admin_token_env="HUMBOLDT_TEST_TOKEN")
     gw_port = _port()
     servers.append(_serve(gateway.create_app(cfg), gw_port))
     yield f"http://127.0.0.1:{gw_port}"
@@ -88,8 +94,8 @@ def test_failover_skips_dead_backend(stack):
 
 
 def test_stats_and_decisions_exposed(stack):
-    s = httpx.get(stack + "/humboldt/stats").json()
+    s = httpx.get(stack + "/humboldt/stats", headers=ADMIN).json()
     assert s["arms"]["humboldt"]["requests"] >= 1
     assert s["arms"]["humboldt"]["router_overhead_p50_ms"] < 50
-    d = httpx.get(stack + "/humboldt/decisions").json()
+    d = httpx.get(stack + "/humboldt/decisions", headers=ADMIN).json()
     assert d and "reason" in d[-1]

@@ -57,9 +57,35 @@ python -m humboldt.report            # report now includes the live section
 pytest -q
 ```
 
+## The console
+
+The gateway serves a web console at `/ui`:
+
+- **Fleet:** a live map of where requests go, from caller regions to servers, with time to first token, cache reuse, router overhead and the pilot comparison.
+- **Connectors:** add an inference endpoint (your own vLLM or SGLang server, a Hyperstack or Shadeform machine, or a provider API such as Together, Fireworks or Groq). Test the connection to list the models it serves, then pick the GPU, model and site from dropdowns. Routing figures are estimated from the GPU and model, and you can edit them.
+- **Routing:** choose the policy, latency target, spread versus stickiness, default region, pilot split and network distances.
+- **Decisions:** the latest routing decisions and the reason for each.
+- **Settings:** API keys, and your password.
+
+**First sign-in.** On first start the gateway prints a one-time setup code in its log:
+
+```
+  Humboldt console: open /ui and create the admin account with setup code 1234-5678
+```
+
+Open `/ui`, enter the code, and choose a username and password (10 characters or more). To reset a forgotten password on the server: `python -m humboldt.auth --config config/example.yaml`.
+
+**Security.** Passwords are hashed with PBKDF2-SHA256. Sessions use HttpOnly, SameSite=Strict cookies and expire after 12 hours of inactivity. Repeated failed sign-ins are slowed down. API keys are kept in a file beside the config that only the gateway's user can read (`.<config>.secrets.json`, mode 0600), never in the YAML, and the console only ever shows their last four characters. Put the gateway behind HTTPS before exposing it beyond your network. Two-factor sign-in, multiple users, and encrypting keys at rest are not built yet.
+
+Scripts can reach the admin endpoints with the `X-Humboldt-Admin` header, if `admin_token_env` names an environment variable holding a token.
+
+If you open `humboldt/ui/index.html` directly with no gateway behind it, the console runs on demo data.
+
+The inference endpoint `/v1/chat/completions` does not check client API keys yet. Keep it on a private network, or put it behind your existing API gateway.
+
 ## Use it in front of real servers
 
-Edit `config/example.yaml` so each backend points at an OpenAI-compatible endpoint (vLLM, SGLang, TGI, or a provider API), then:
+Add connectors in the console, or edit `config/example.yaml` so each backend points at an OpenAI-compatible endpoint (vLLM, SGLang, TGI, or a provider API). Then:
 
 ```bash
 humboldt-gateway --config config/example.yaml --port 8000
@@ -73,7 +99,7 @@ Point clients at `http://gateway:8000/v1`. Optional request headers:
 | `X-Client-Region` | where the caller is (otherwise `default_region`) |
 | `X-Humboldt-Policy` | force a policy for benchmarking (needs `allow_policy_override: true`) |
 
-Endpoints: `/v1/chat/completions` (streaming and non-streaming), `/v1/models`, `/humboldt/stats`, `/humboldt/decisions`, `/humboldt/backends`, `/humboldt/reset`, `/healthz`.
+Open endpoints: `/v1/chat/completions` (streaming and non-streaming), `/v1/models`, `/healthz`. Signed-in endpoints: `/humboldt/stats`, `/humboldt/decisions`, `/humboldt/connectors`, `/humboldt/routing`, `/humboldt/credentials`, `/humboldt/reset`.
 
 Docker: `docker compose -f deploy/docker-compose.yml up --build`.
 
@@ -91,6 +117,9 @@ humboldt/workloads.py  chat, agent, RAG and control workloads
 humboldt/gateway.py    OpenAI-compatible router with failover, metrics scraping, A/B mode
 humboldt/mock.py       vLLM-style mock server with prefix cache and emulated network distance
 humboldt/report.py     HTML benchmark report
+humboldt/auth.py       console sign-in, sessions, password reset
+humboldt/catalog.py    GPUs, models, providers, and first estimates of routing figures
+humboldt/ui/           the console (built from ui_src/ by scripts/build_ui.py)
 bench/run_sim.py       simulation benchmark: workloads, capacity sweep, spillover
 bench/live.py          replays a workload through a running gateway
 ```

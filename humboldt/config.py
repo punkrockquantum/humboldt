@@ -1,7 +1,9 @@
 """Gateway configuration (YAML)."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import json
+import os
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import yaml
@@ -20,6 +22,11 @@ class BackendConfig:
     cost_per_hour: float = 0.0
     model: str | None = None          # rewrite the model name for this backend
     api_key_env: str | None = None    # env var holding this backend's API key
+    provider: str = "custom"          # catalogue id, for the console
+    gpu: str | None = None            # catalogue id, for the console
+    gpu_count: int = 1
+    credential: str | None = None     # id of a saved API key (Settings in the console)
+    api_key: str | None = field(default=None, repr=False)   # legacy inline key; never written to YAML
 
 
 @dataclass
@@ -45,6 +52,9 @@ class GatewayConfig:
     request_timeout_s: float = 300.0
     max_retries: int = 2
     time_scale: float = 1.0                         # demos only: mocks running faster than real time
+    admin_token_env: str | None = None              # if set, console/admin calls need this token
+    config_path: str | None = None                  # where console changes are saved
+    credentials: dict = field(default_factory=dict, repr=False)   # id -> {name, provider, key, added}
 
 
 def load_config(path: str | Path) -> GatewayConfig:
@@ -55,4 +65,50 @@ def load_config(path: str | Path) -> GatewayConfig:
         for site, ms in sites.items():
             rtt[(region, site)] = float(ms)
     ab = ABConfig(**(raw.pop("ab_test", {}) or {}))
-    return GatewayConfig(backends=backends, rtt_ms=rtt, ab_test=ab, **raw)
+    cfg = GatewayConfig(backends=backends, rtt_ms=rtt, ab_test=ab, config_path=str(path), **raw)
+    secrets = _secrets_path(path)
+    if secrets.exists():
+        data = json.loads(secrets.read_text())
+        cfg.credentials = data.get("credentials", {})
+        for b in cfg.backends:
+            b.api_key = data.get("backend_keys", {}).get(b.name)
+    return cfg
+
+
+def _secrets_path(path) -> Path:
+    p = Path(path)
+    return p.with_name(f".{p.stem}.secrets.json")
+
+
+def save_config(cfg: GatewayConfig) -> None:
+    """Write console changes back to YAML; API keys go to a separate 0600 file."""
+    if not cfg.config_path:
+        return
+    backends = []
+    for b in cfg.backends:
+        d = {k: v for k, v in asdict(b).items() if k != "api_key" and v is not None}
+        backends.append(d)
+    rtt: dict = {}
+    for (region, site), ms in cfg.rtt_ms.items():
+        rtt.setdefault(region, {})[site] = ms
+    out = {k: v for k, v in asdict(cfg).items()
+           if k not in ("backends", "rtt_ms", "ab_test", "config_path", "time_scale", "credentials") and v is not None}
+    out.update({"ab_test": asdict(cfg.ab_test), "rtt_ms": rtt, "backends": backends})
+    Path(cfg.config_path).write_text(yaml.safe_dump(out, sort_keys=False))
+    save_secrets(cfg)
+
+
+def save_secrets(cfg: GatewayConfig) -> None:
+    """API keys live only in a 0600 file beside the config, never in the YAML."""
+    if not cfg.config_path:
+        return
+    data = {"credentials": cfg.credentials,
+            "backend_keys": {b.name: b.api_key for b in cfg.backends if b.api_key}}
+    sp = _secrets_path(cfg.config_path)
+    if data["credentials"] or data["backend_keys"]:
+        fd = os.open(sp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f)
+        os.chmod(sp, 0o600)
+    elif sp.exists():
+        sp.unlink()
