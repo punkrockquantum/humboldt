@@ -700,11 +700,12 @@ const versus = (() => {
       const x = sd.data.series[sec], hot = sd.key === "typical" ? (x.p95 > SHOW.meta.slo_s) : true;
       $(sd.tally).innerHTML =
         `<div><b class="${hot ? "hot" : ""}">${x.p95 != null ? fmt(x.p95, 2) + " s" : "–"}</b>p95 first token, last 10 s</div>` +
+        `<div><b class="${hot ? "hot" : ""}">${x.p99 != null ? fmt(x.p99, 2) + " s" : "–"}</b>p99 first token, last 10 s</div>` +
         `<div><b class="${sd.key === "typical" || x.rebuilt < .2 ? "hot" : ""}">${fmt(x.rebuilt * 100)}%</b>of prompt tokens rebuilt</div>` +
-        `<div><b>${x.slo != null ? fmt(x.slo * 100) + "%" : "–"}</b>answered within ${fmt(SHOW.meta.slo_s)}&nbsp;s</div>` +
-        `<div><b>${fmt(x.rps)}</b>requests a second</div>`;
+        `<div><b>${x.slo != null ? fmt(x.slo * 100) + "%" : "–"}</b>answered within ${fmt(SHOW.meta.slo_s)}&nbsp;s</div>`;
     }
-    const s = sec + 1; $("#vs-clock").textContent = `Replay ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} of ${Math.floor(DUR / 60000)}:${String((DUR / 1000) % 60).padStart(2, "0")}`;
+    const s = sec + 1, rps = sides[1].data.series[sec].rps;
+    $("#vs-clock").textContent = `Replay ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} of ${Math.floor(DUR / 60000)}:${String((DUR / 1000) % 60).padStart(2, "0")}, ${fmt(rps)} requests a second`;
   }
 
   function frame(now) {
@@ -728,13 +729,19 @@ const versus = (() => {
 
   function bench() {
     const cap = SHOW.capacity_sessions_per_s, ratio = cap.humboldt / cap.typical, fewer = 1 - 1 / ratio;
-    const T = SHOW.typical.summary, Hh = SHOW.humboldt.summary;
+    const R = SHOW.robust, T = R ? R[SHOW.meta.baseline] : SHOW.typical.summary, Hh = R ? R.humboldt : SHOW.humboldt.summary;
     const annual = 1000 * 2.5 * 8760 * fewer;
     $("#bench").innerHTML =
       `<div><b>+${fmt((ratio - 1) * 100)}%</b><span>more conversations on the same GPUs before requests start queueing (${fmt(cap.typical)} to ${fmt(cap.humboldt)} new conversations a second)</span></div>` +
-      `<div><b>${fmt(T.ttft_p95_s, 1)} s to ${fmt(Hh.ttft_p95_s, 1)} s</b><span>p95 time to first token in this busy hour, with ${fmt(T.slo_attainment * 100)}% and ${fmt(Hh.slo_attainment * 100)}% of requests answered within ${fmt(SHOW.meta.slo_s)} s</span></div>` +
-      `<div><b>$${fmt(annual / 1e6, 1)}M a year</b><span>of GPU capacity freed on a 1,000-GPU fleet at $2.50 per GPU-hour (${fmt(fewer * 100)}% fewer GPUs for the same traffic)</span></div>`;
-    $("#bench-note").textContent = `Replay of Humboldt's fleet simulation, not a measurement of your fleet. ${SHOW.meta.gpus} ${SHOW.meta.gpu} GPUs serving ${SHOW.meta.model} on ${SHOW.meta.engine}, ${SHOW.meta.rate_sessions_per_s} new conversations a second (${SHOW.meta.mix}). Typical routing here is nearest site, then the least-loaded GPU. A pilot measures the real figure on your own traffic.`;
+      `<div><b>${fmt(T.ttft_p99_s, 1)} s to ${fmt(Hh.ttft_p99_s, 1)} s</b><span>p99 time to first token at this load (p95 ${fmt(T.ttft_p95_s, 1)} s to ${fmt(Hh.ttft_p95_s, 1)} s), averaged over five traffic samples</span></div>` +
+      `<div><b>Up to $${fmt(annual / 1e6, 1)}M a year</b><span>of GPU capacity on a 1,000-GPU fleet at $2.50 per GPU-hour, if it runs at this load and mix (${fmt(fewer * 100)}% fewer GPUs for the same traffic)</span></div>`;
+    let note = `Replay of Humboldt's fleet simulation, not a measurement of your fleet. ${SHOW.meta.gpus} ${SHOW.meta.gpu} GPUs serving ${SHOW.meta.model} on ${SHOW.meta.engine}, ${SHOW.meta.rate_sessions_per_s} new conversations a second (${SHOW.meta.mix}). Typical routing here is nearest site, then the least-loaded GPU.`;
+    if (R && cap.cache_aware_local && SHOW.uneven_callers_p99) {
+      const C = R.cache_aware_local, U = SHOW.uneven_callers_p99;
+      note += ` Open-source cache-aware routers that work inside one site (llm-d and NVIDIA Dynamo style) close most of this gap: against them Humboldt's p99 is ${fmt(C.ttft_p99_s, 2)} s to ${fmt(Hh.ttft_p99_s, 2)} s, with ${fmt((cap.humboldt / cap.cache_aware_local - 1) * 100)}% more capacity because it can use the other site. The difference is largest when demand is uneven: with 70% of callers in London, p99 is ${fmt(U.cache_aware_local, 1)} s against ${fmt(U.humboldt, 1)} s.`;
+    }
+    note += " Gains shrink on GPUs with much less room for cached context, and on one-off questions. A pilot measures the real figure on your own traffic.";
+    $("#bench-note").textContent = note;
   }
   return {setup, kick};
 })();

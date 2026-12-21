@@ -81,6 +81,7 @@ def side(records, names, spec, seed):
         waiting = bisect_right(arrivals, t) - bisect_right(starts, t)
         series.append({
             "p95": round(pct(tt, 95), 2) if tt else None,
+            "p99": round(pct(tt, 99), 2) if tt else None,
             "rebuilt": round(1 - sum(r.cached_tokens for r in win) / prompt, 3),
             "slo": round(sum(1 for x in tt if x <= SLO) / len(tt), 3) if tt else None,
             "rps": round(len(win) / 10, 1),
@@ -125,8 +126,18 @@ def build() -> dict:
     sessions = generate("mixed", RATE, DURATION, seed=21)
     typical = simulate(sessions, BASELINE, cl).records
     ours = simulate(sessions, "humboldt", cl).records
-    rates = [10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32]
-    cap = {"typical": capacity(cl, BASELINE, rates), "humboldt": capacity(cl, "humboldt", rates)}
+    pt = Path("results/pressure_test.json")
+    if pt.exists():   # finer grid and more seeds, from bench.pressure_test
+        d = json.loads(pt.read_text())
+        cap = {"typical": d["capacity"][BASELINE], "humboldt": d["capacity"]["humboldt"],
+               "cache_aware_local": d["capacity"]["cache_aware_local"]}
+        robust = {p: {k: d["headline"][p][k]["mean"] for k in ("ttft_p95_s", "ttft_p99_s", "slo_attainment", "cache_hit_rate")}
+                  for p in (BASELINE, "cache_aware_local", "humboldt")}
+        uneven = {p: d["sensitivity"]["callers_london_heavy"][p]["ttft_p99_s"] for p in ("cache_aware_local", "humboldt")}
+    else:
+        rates = [10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32]
+        cap = {"typical": capacity(cl, BASELINE, rates), "humboldt": capacity(cl, "humboldt", rates)}
+        robust, uneven = None, None
     return {
         "meta": {"gpus": len(names), "sites": SITES, "regions": REGIONS, "names": names,
                  "gpu": "H100 80GB", "model": "Llama 3.1 8B Instruct", "engine": "vLLM with prefix caching on every GPU",
@@ -134,6 +145,8 @@ def build() -> dict:
                  "mix": "45% multi-turn chat, 25% agent loops, 20% RAG over shared documents, 10% one-off questions",
                  "spec": spec},
         "capacity_sessions_per_s": cap,
+        "robust": robust,             # means over five traffic samples
+        "uneven_callers_p99": uneven,  # 70% of callers in London
         "typical": side(typical, names, spec, 1),
         "humboldt": side(ours, names, spec, 2),
     }

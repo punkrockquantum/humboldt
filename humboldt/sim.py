@@ -131,7 +131,7 @@ def simulate(sessions: list[Session], policy_name: str, cluster: ClusterSpec | N
     index = PrefixIndex({b.name: int(b.cache_tokens * cluster.index_capacity_factor) // bt
                          for b in cluster.backends})
     view = ClusterView(states, cluster.rtt_ms, index)
-    kw = {"ttft_slo_s": ttft_slo_s, **(policy_kwargs or {})} if policy_name == "humboldt" else {}
+    kw = {"ttft_slo_s": ttft_slo_s, **(policy_kwargs or {})} if policy_name in ("humboldt", "cache_aware_local") else {}
     policy = make_policy(policy_name, **kw)
 
     seq = itertools.count()

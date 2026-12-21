@@ -36,16 +36,17 @@ By workload (p95 TTFT at 1.0 conversations/s, best baseline → Humboldt):
 
 The control row matters: when nothing is shared, there is nothing to gain, and Humboldt matches the best baseline instead of making things worse.
 
-**At fleet scale the gap widens.** On 32 H100s across London and Virginia at busy-hour load (about 100 requests a second, the same arrivals for both), with vLLM prefix caching on every GPU and a stronger baseline (nearest site, then least-loaded GPU, as an Envoy or Kubernetes least-request balancer does):
+**At fleet scale, against stronger baselines.** 32 H100s across London and Virginia at busy-hour load (about 100 requests a second, identical arrivals), vLLM prefix caching on every GPU, means over five traffic samples:
 
-| | Typical routing | Humboldt |
-|---|---|---|
-| Prompt tokens rebuilt from scratch | 54% | **11%** |
-| p95 time to first token | 3.7 s | **0.6 s** |
-| Requests answered within 2 s | 73% | **100%** |
-| New conversations a second before requests queue | 16 | **22 (+38%)** |
+| | Typical: nearest site, least loaded | Cache-aware, nearest site only (llm-d / Dynamo style) | Humboldt |
+|---|---|---|---|
+| p95 time to first token | 3.45 s | 0.62 s | **0.55 s** |
+| p99 time to first token | 4.57 s | 1.03 s | **0.94 s** |
+| Prompt tokens rebuilt | 56% | 11% | 11% |
+| New conversations a second before requests queue | 17 | 19 | **24** |
+| p99 with 70% of callers in London | 12.0 s | 6.4 s | **1.0 s** |
 
-Spread across 16 GPUs per site, consecutive turns of a conversation rarely land on the same GPU, so typical routing loses most of the benefit of prefix caching. The console's opening comparison replays this simulation (`python -m humboldt.showcase` regenerates it).
+Against typical load balancing the gain is large. Against open-source cache-aware routing within one site it is mostly a capacity gain (+26%) from using other sites, and it is largest when demand is uneven between sites. Full results, sensitivity tests and where Humboldt does worse: [`results/PRESSURE_TEST.md`](results/PRESSURE_TEST.md). The console's opening comparison replays this simulation (`python -m humboldt.showcase`).
 
 **Live check.** The same routing code running as the real gateway in front of four mock vLLM-style servers: p95 TTFT 1.68 s → 0.71 s against the best baseline, cache reuse 82% → 91%.
 

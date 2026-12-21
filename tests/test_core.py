@@ -94,3 +94,13 @@ def test_simulation_is_deterministic():
 def test_partner_backend_absent_by_default():
     assert all(b.tier == "own" for b in default_cluster().backends)
     assert any(b.tier == "partner" for b in default_cluster(partner=True).backends)
+
+
+def test_stronger_baselines_exist_and_rank_sensibly():
+    from humboldt.sim import fleet
+    cl = fleet({"london": 4, "virginia": 4})
+    s = generate("mixed", 4.0, 90, seed=9)
+    p95 = {p: summarise(simulate(s, p, cl).records)["ttft_p95_s"]
+           for p in ("geo_least_loaded", "session_affinity", "cache_aware_local", "humboldt")}
+    assert p95["cache_aware_local"] < p95["geo_least_loaded"]
+    assert p95["humboldt"] <= p95["cache_aware_local"] * 1.2

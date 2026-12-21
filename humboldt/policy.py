@@ -18,6 +18,7 @@ Humboldt:
 """
 from __future__ import annotations
 
+import hashlib
 import itertools
 from dataclasses import dataclass, field
 from typing import Optional, Sequence
@@ -195,15 +196,55 @@ class Humboldt(Policy):
                         reason=reason, scores={k: round(v[0], 4) for k, v in scored.items()})
 
 
+class SessionAffinity(Policy):
+    """Sticky sessions: nearest site, then a consistent hash of the session id,
+    falling back to the least-loaded GPU when the sticky one is full. A common
+    setup (cookie or header affinity at the load balancer)."""
+
+    name = "session_affinity"
+
+    def choose(self, req, view, exclude=frozenset()):
+        pool = [b for b in view.healthy("own") if b.name not in exclude] or \
+               [b for b in view.healthy() if b.name not in exclude]
+        nearest = min(view.rtt_s(req.client_region, b.site) for b in pool)
+        local = [b for b in pool if view.rtt_s(req.client_region, b.site) <= nearest + 1e-9]
+        key = req.session_key or str(req.block_hashes[:1])
+        sticky = max(local, key=lambda b: hashlib.blake2b(f"{key}|{b.name}".encode(), digest_size=8).digest())
+        if sticky.inflight < sticky.slots:
+            return Decision(sticky.name, self.name, reason="sticky session")
+        b = min(local, key=lambda b: (b.inflight / b.slots, b.name))
+        return Decision(b.name, self.name, reason="sticky GPU full, least loaded")
+
+
+class CacheAwareLocal(Humboldt):
+    """Cache- and load-aware routing inside the nearest site only: roughly what
+    open-source KV-aware routers (llm-d, NVIDIA Dynamo, SGLang router) do within
+    one cluster. Humboldt without cross-site, network or spillover decisions."""
+
+    name = "cache_aware_local"
+
+    def choose(self, req, view, exclude=frozenset()):
+        pool = [b for b in view.healthy("own") if b.name not in exclude] or \
+               [b for b in view.healthy() if b.name not in exclude]
+        nearest = min(view.rtt_s(req.client_region, b.site) for b in pool)
+        local = [b for b in pool if view.rtt_s(req.client_region, b.site) <= nearest + 1e-9]
+        name, scored = self._best(req, view, local)
+        est, cached = scored[name]
+        return Decision(name, self.name, est_ttft_s=round(est, 4), est_cached_tokens=cached,
+                        reason="lowest expected TTFT in nearest site")
+
+
 POLICIES = {
     "round_robin": RoundRobin,
     "least_loaded": LeastLoaded,
     "geo_round_robin": GeoRoundRobin,
     "geo_least_loaded": GeoLeastLoaded,
+    "session_affinity": SessionAffinity,
+    "cache_aware_local": CacheAwareLocal,
     "humboldt": Humboldt,
 }
 
 
 def make_policy(name: str, **kw) -> Policy:
     cls = POLICIES[name]
-    return cls(**{k: v for k, v in kw.items() if v is not None}) if cls is Humboldt else cls()
+    return cls(**{k: v for k, v in kw.items() if v is not None}) if issubclass(cls, Humboldt) else cls()
