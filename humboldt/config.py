@@ -26,6 +26,8 @@ class BackendConfig:
     gpu: str | None = None            # catalogue id, for the console
     gpu_count: int = 1
     credential: str | None = None     # id of a saved API key (Settings in the console)
+    cpu_cache_tokens: int = 0         # engine keeps KV in CPU memory too, e.g. LMCache (0 = no)
+    blend: bool = False               # engine reuses cached chunks at any position, e.g. CacheBlend
     api_key: str | None = field(default=None, repr=False)   # legacy inline key; never written to YAML
 
 
@@ -55,6 +57,8 @@ class GatewayConfig:
     admin_token_env: str | None = None              # if set, console/admin calls need this token
     config_path: str | None = None                  # where console changes are saved
     credentials: dict = field(default_factory=dict, repr=False)   # id -> {name, provider, key, added}
+    site_cache_tokens: int = 0                      # KV store shared by each site's servers (0 = none)
+    site_load_tps: float = 95_000.0                 # tokens/s loaded from it (~100 Gb/s for an 8B model)
 
 
 def load_config(path: str | Path) -> GatewayConfig:

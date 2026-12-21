@@ -99,3 +99,24 @@ def test_stats_and_decisions_exposed(stack):
     assert s["arms"]["humboldt"]["router_overhead_p50_ms"] < 50
     d = httpx.get(stack + "/humboldt/decisions", headers=ADMIN).json()
     assert d and "reason" in d[-1]
+
+
+def test_routing_with_memory_tiers_configured():
+    ports = [_port(), _port()]
+    servers = [_serve(mock.create_app(f"t{i}", "london", time_scale=0.05), p) for i, p in enumerate(ports)]
+    cfg = GatewayConfig(
+        backends=[BackendConfig(f"t{i}", f"http://127.0.0.1:{p}", "london", cpu_cache_tokens=1_000_000, blend=True)
+                  for i, p in enumerate(ports)],
+        allow_policy_override=True, scrape_interval_s=0, site_cache_tokens=10_000_000)
+    gw_port = _port()
+    servers.append(_serve(gateway.create_app(cfg), gw_port))
+    gw = f"http://127.0.0.1:{gw_port}"
+    try:
+        msgs = [{"role": "system", "content": "s" * 8000}, {"role": "user", "content": "doc " * 400}]
+        b1, r1 = _chat(gw, msgs, "tier-conv", stream=True)
+        msgs += [{"role": "assistant", "content": r1["choices"][0]["message"]["content"]}, {"role": "user", "content": "more " * 50}]
+        b2, r2 = _chat(gw, msgs, "tier-conv", stream=True)
+        assert b1 == b2 and r2["usage"]["prompt_tokens_details"]["cached_tokens"] > 2000
+    finally:
+        for s in servers:
+            s.should_exit = True

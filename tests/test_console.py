@@ -137,3 +137,16 @@ def test_built_console_is_current():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     assert (ROOT / "humboldt/ui/index.html").read_text() == mod.build(), "run python scripts/build_ui.py"
+
+
+def test_memory_tier_settings_round_trip(env):
+    client, auth, cfg_path = env
+    setup(client, auth)
+    r = client.put("/humboldt/routing", json={"site_cache_tokens": 50_000_000}, headers=C).json()
+    assert r["site_cache_tokens"] == 50_000_000
+    c = client.put("/humboldt/connectors/lon-1", headers=C, json={"url": "http://127.0.0.1:9001", "cpu_cache_tokens": 1_500_000, "blend": True}).json()
+    assert c["cpu_cache_tokens"] == 1_500_000 and c["blend"] is True
+    router = client.app.state.router
+    assert router.view.tiers is not None and router.view.tiers.specs["lon-1"].blend
+    cfg2 = load_config(cfg_path)
+    assert cfg2.site_cache_tokens == 50_000_000 and next(b for b in cfg2.backends if b.name == "lon-1").cpu_cache_tokens == 1_500_000

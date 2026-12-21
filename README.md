@@ -40,11 +40,13 @@ The control row matters: when nothing is shared, there is nothing to gain, and H
 
 | | Typical: nearest site, least loaded | Cache-aware, nearest site only (llm-d / Dynamo style) | Humboldt |
 |---|---|---|---|
-| p95 time to first token | 3.45 s | 0.62 s | **0.55 s** |
-| p99 time to first token | 4.57 s | 1.03 s | **0.94 s** |
+| p95 time to first token | 3.45 s | 0.62 s | **0.49 s** |
+| p99 time to first token | 4.57 s | 1.03 s | **0.88 s** |
 | Prompt tokens rebuilt | 56% | 11% | 11% |
 | New conversations a second before requests queue | 17 | 19 | **24** |
-| p99 with 70% of callers in London | 12.0 s | 6.4 s | **1.0 s** |
+| p99 with 70% of callers in London | 12.0 s | 6.4 s | **0.95 s** |
+
+**With engine-side memory tiers** (LMCache-style CPU memory, a store shared across each site, chunk reuse), every router improves inside a site, and Humboldt's added value is across sites: p99 0.51 s against about 5.4 s under uneven demand, and queue-free at 26 new conversations a second where in-site routers queue at 22. Humboldt prices these tiers when you set them per connector and per site. Details: [`results/TIERS_TEST.md`](results/TIERS_TEST.md).
 
 Against typical load balancing the gain is large. Against open-source cache-aware routing within one site it is mostly a capacity gain (+26%) from using other sites, and it is largest when demand is uneven between sites. Full results, sensitivity tests and where Humboldt does worse: [`results/PRESSURE_TEST.md`](results/PRESSURE_TEST.md). The console's opening comparison replays this simulation (`python -m humboldt.showcase`).
 
@@ -132,9 +134,12 @@ humboldt/report.py     HTML benchmark report
 humboldt/auth.py       console sign-in, sessions, password reset
 humboldt/catalog.py    GPUs, models, providers, and first estimates of routing figures
 humboldt/showcase.py   fleet-scale replay data for the console's comparison
+humboldt/kvtiers.py    KV tiers beyond GPU memory (CPU, site store, chunk reuse) and their cost
 humboldt/ui/           the console (built from ui_src/ by scripts/build_ui.py)
 bench/run_sim.py       simulation benchmark: workloads, capacity sweep, spillover
 bench/live.py          replays a workload through a running gateway
+bench/pressure_test.py stronger baselines, seeds, sensitivity, capacity
+bench/tiers_test.py    Humboldt combined with engine-side KV tiers
 ```
 
 See [`docs/OPEN_CORE.md`](docs/OPEN_CORE.md) for what is open and what is commercial.

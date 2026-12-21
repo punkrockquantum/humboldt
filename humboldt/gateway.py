@@ -45,7 +45,7 @@ class Router:
                                     cfg.block_tokens, b.tier, b.cost_per_hour) for b in cfg.backends]
         self.index = PrefixIndex({b.name: int(b.cache_tokens * cfg.index_capacity_factor) // cfg.block_tokens
                                   for b in cfg.backends})
-        self.view = ClusterView(self.states, cfg.rtt_ms, self.index)
+        self.view = ClusterView(self.states, cfg.rtt_ms, self.index, self._build_tiers())
         kw = {"ttft_slo_s": cfg.ttft_slo_s, "load_weight": cfg.load_weight}
         self.policies = {n: make_policy(n, **kw) for n in POLICIES}
         self.arms: dict[str, ArmStats] = {}
@@ -63,6 +63,25 @@ class Router:
             bucket = int(hashlib.sha1(session_key.encode()).hexdigest(), 16) % 100
             return self.cfg.policy if bucket < ab.treatment_pct else ab.control_policy
         return self.cfg.policy
+
+    def _tiered(self) -> bool:
+        return self.cfg.site_cache_tokens > 0 or any(b.cpu_cache_tokens or b.blend for b in self.cfg.backends)
+
+    def _build_tiers(self):
+        """Router-side view of engine KV tiers (CPU memory, site store), if any are configured."""
+        if not self._tiered():
+            return None
+        from .kvtiers import TieredCache, TierSpec
+        cfg = self.cfg
+        specs = {b.name: TierSpec(b.cpu_cache_tokens, blend=b.blend, site_load_tps=cfg.site_load_tps) for b in cfg.backends}
+        sites = {b.site for b in cfg.backends}
+        return TieredCache({b.name: b.cache_tokens for b in cfg.backends}, specs, {b.name: b.site for b in cfg.backends},
+                           {s: cfg.site_cache_tokens for s in sites}, cfg.block_tokens, cfg.index_capacity_factor)
+
+    def record(self, name: str, hashes, chunks=()) -> None:
+        self.index.record(name, hashes)
+        if self.view.tiers is not None:
+            self.view.tiers.store(name, hashes, chunks)
 
     # ---- live changes from the console -------------------------------------
     def _state_for(self, b) -> BackendState:
@@ -86,6 +105,7 @@ class Router:
             self.index.caches[b.name] = LRUBlockCache(cap)
         self.view.backends = self.states
         self.view.by_name = {s.name: s for s in self.states}
+        self.view.tiers = self._build_tiers()   # tier settings may have changed; rebuild the estimate
 
     def remove_backend(self, name: str) -> None:
         self.states = [s for s in self.states if s.name != name]
@@ -94,6 +114,7 @@ class Router:
         self.index.caches.pop(name, None)
         self.view.backends = self.states
         self.view.by_name = {s.name: s for s in self.states}
+        self.view.tiers = self._build_tiers()
 
     def rebuild_policies(self) -> None:
         kw = {"ttft_slo_s": self.cfg.ttft_slo_s, "load_weight": self.cfg.load_weight}
@@ -104,6 +125,8 @@ class Router:
 
     def reset(self):
         self.index.clear()
+        if self.view.tiers is not None:
+            self.view.tiers.clear()
         self.arms.clear()
         self.decisions.clear()
         for s in self.states:
@@ -208,12 +231,15 @@ def create_app(cfg: GatewayConfig, auth: AuthStore | None = None) -> FastAPI:
         messages = body.get("messages", [])
         text = messages_to_text(messages)
         hashes = chain_hashes(text, cfg.block_tokens)
+        # position-independent keys per message, for engines that reuse chunks anywhere
+        chunks = [h for m in messages for h in chain_hashes(messages_to_text([m]), cfg.block_tokens)] \
+            if router.view.tiers is not None else ()
         ptoks = approx_tokens(text)
         region = request.headers.get("x-client-region", cfg.default_region)
         skey = _session_key(request.headers, hashes, text)
         arm = router.arm_for(skey, request.headers.get("x-humboldt-policy"))
         policy = router.policies[arm]
-        req = RouteRequest(region, ptoks, hashes, skey, body.get("max_tokens") or 256)
+        req = RouteRequest(region, ptoks, hashes, skey, body.get("max_tokens") or 256, chunks)
         stream = bool(body.get("stream"))
         client: httpx.AsyncClient = request.app.state.client
 
@@ -233,7 +259,7 @@ def create_app(cfg: GatewayConfig, auth: AuthStore | None = None) -> FastAPI:
                 out_body.setdefault("stream_options", {"include_usage": True})
             headers = {**_auth(b, cfg), "x-client-region": region, "content-type": "application/json"}
             st.inflight += 1
-            router.index.record(d.backend, hashes)
+            router.record(d.backend, hashes, chunks)
             overhead_ms = (time.perf_counter() - t_in) * 1000
             try:
                 upstream = client.build_request("POST", b.url.rstrip("/") + "/v1/chat/completions",
@@ -309,7 +335,7 @@ def create_app(cfg: GatewayConfig, auth: AuthStore | None = None) -> FastAPI:
 UI_FILE = Path(__file__).parent / "ui" / "index.html"
 NAME_OK = set("abcdefghijklmnopqrstuvwxyz0123456789-_")
 CONNECTOR_FIELDS = ("url", "site", "tier", "provider", "gpu", "gpu_count", "model", "slots", "prefill_tps",
-                    "decode_tps", "cache_tokens", "cost_per_hour", "credential")
+                    "decode_tps", "cache_tokens", "cost_per_hour", "credential", "cpu_cache_tokens", "blend")
 
 
 def _mount_console(app: FastAPI, router: Router):
@@ -549,7 +575,8 @@ def _mount_console(app: FastAPI, router: Router):
                 "default_region": cfg.default_region, "spillover": any(b.tier == "partner" for b in cfg.backends),
                 "ab_test": {"enabled": cfg.ab_test.enabled, "treatment_pct": cfg.ab_test.treatment_pct,
                             "control_policy": cfg.ab_test.control_policy},
-                "regions": regions, "rtt_ms": [{"region": r, "site": s, "ms": v} for (r, s), v in cfg.rtt_ms.items()]}
+                "regions": regions, "rtt_ms": [{"region": r, "site": s, "ms": v} for (r, s), v in cfg.rtt_ms.items()],
+                "site_cache_tokens": cfg.site_cache_tokens}
 
     @app.get("/humboldt/routing", dependencies=guard)
     async def get_routing():
@@ -578,6 +605,9 @@ def _mount_console(app: FastAPI, router: Router):
         if "rtt_ms" in body:
             for row in body["rtt_ms"]:
                 cfg.rtt_ms[(row["region"], row["site"])] = float(row["ms"])
+        if "site_cache_tokens" in body:
+            cfg.site_cache_tokens = max(0, int(body["site_cache_tokens"]))
+            router.view.tiers = router._build_tiers()
         router.rebuild_policies()
         save_config(cfg)
         return routing_view()
@@ -595,7 +625,7 @@ def _finish(router: Router, ctx: dict, ttft: float, e2e: float, content: str, us
     st.observe_service(max(0.0, e2e) / router.cfg.time_scale)
     if content:
         reply_hashes = chain_hashes(ctx["text"] + f"<|assistant|>{content}", router.cfg.block_tokens)
-        router.index.record(ctx["backend"], reply_hashes)
+        router.record(ctx["backend"], reply_hashes)
     cached = None
     if isinstance(usage, dict):
         details = usage.get("prompt_tokens_details") or {}

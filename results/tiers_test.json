@@ -1,0 +1,278 @@
+{
+ "mixed": {
+  "prefix": {
+   "geo_least_loaded": {
+    "ttft_p95_s": 3.401019102474235,
+    "ttft_p99_s": 4.4822346870389085,
+    "cache_hit_rate": 0.44094234423781575,
+    "slo_attainment": 0.7988712017413051,
+    "queue_p95_s": 1.387240711479269,
+    "gpu_s_per_1k_req": 218.105314068839
+   },
+   "cache_aware_local": {
+    "ttft_p95_s": 0.6334077679746537,
+    "ttft_p99_s": 1.036998255258277,
+    "cache_hit_rate": 0.8866823052668672,
+    "slo_attainment": 0.9999773591740626,
+    "queue_p95_s": 0.3090823624026397,
+    "gpu_s_per_1k_req": 176.52524290598208
+   },
+   "humboldt_tier_blind": {
+    "ttft_p95_s": 0.47853500294861906,
+    "ttft_p99_s": 0.860295768506936,
+    "cache_hit_rate": 0.8882860102018951,
+    "slo_attainment": 0.9999763336015526,
+    "queue_p95_s": 0.07776250730804678,
+    "gpu_s_per_1k_req": 176.37339109243112
+   },
+   "humboldt": {
+    "ttft_p95_s": 0.47853500294861906,
+    "ttft_p99_s": 0.860295768506936,
+    "cache_hit_rate": 0.8882860102018951,
+    "slo_attainment": 0.9999763336015526,
+    "queue_p95_s": 0.07776250730804678,
+    "gpu_s_per_1k_req": 176.37339109243112
+   }
+  },
+  "cpu": {
+   "geo_least_loaded": {
+    "ttft_p95_s": 2.800732205463361,
+    "ttft_p99_s": 3.8433897787373215,
+    "cache_hit_rate": 0.5055869418063802,
+    "slo_attainment": 0.8680472335103309,
+    "queue_p95_s": 0.8649421765553057,
+    "gpu_s_per_1k_req": 212.16780376919604
+   },
+   "cache_aware_local": {
+    "ttft_p95_s": 0.6179701319164904,
+    "ttft_p99_s": 1.0335096059412072,
+    "cache_hit_rate": 0.886191394380808,
+    "slo_attainment": 0.9999310519496778,
+    "queue_p95_s": 0.290256793979527,
+    "gpu_s_per_1k_req": 176.57179550084163
+   },
+   "humboldt_tier_blind": {
+    "ttft_p95_s": 0.4822077710449504,
+    "ttft_p99_s": 0.8714269560292248,
+    "cache_hit_rate": 0.8881596272371768,
+    "slo_attainment": 0.9999763336015526,
+    "queue_p95_s": 0.08189940210478244,
+    "gpu_s_per_1k_req": 176.38541062837032
+   },
+   "humboldt": {
+    "ttft_p95_s": 0.47850742321443995,
+    "ttft_p99_s": 0.8690540216560138,
+    "cache_hit_rate": 0.8882024450916457,
+    "slo_attainment": 0.9999763336015526,
+    "queue_p95_s": 0.08452567808854733,
+    "gpu_s_per_1k_req": 176.38118465111617
+   }
+  },
+  "site": {
+   "geo_least_loaded": {
+    "ttft_p95_s": 0.5044521929824561,
+    "ttft_p99_s": 0.6270022432294333,
+    "cache_hit_rate": 0.8953559258807646,
+    "slo_attainment": 1.0,
+    "queue_p95_s": 0.0,
+    "gpu_s_per_1k_req": 178.143788299601
+   },
+   "cache_aware_local": {
+    "ttft_p95_s": 0.40463629024016345,
+    "ttft_p99_s": 0.4845453806847215,
+    "cache_hit_rate": 0.8953559258807646,
+    "slo_attainment": 1.0,
+    "queue_p95_s": 0.0,
+    "gpu_s_per_1k_req": 176.36846971853825
+   },
+   "humboldt_tier_blind": {
+    "ttft_p95_s": 0.4560726678698135,
+    "ttft_p99_s": 0.8020965296071894,
+    "cache_hit_rate": 0.8943380495587748,
+    "slo_attainment": 1.0,
+    "queue_p95_s": 0.06914391658539339,
+    "gpu_s_per_1k_req": 175.84596393748387
+   },
+   "humboldt": {
+    "ttft_p95_s": 0.40347686424799856,
+    "ttft_p99_s": 0.4765605530574011,
+    "cache_hit_rate": 0.894700719230527,
+    "slo_attainment": 1.0,
+    "queue_p95_s": 0.0,
+    "gpu_s_per_1k_req": 176.3686565894173
+   }
+  },
+  "blend": {
+   "geo_least_loaded": {
+    "ttft_p95_s": 0.5044521929824561,
+    "ttft_p99_s": 0.6270022432294333,
+    "cache_hit_rate": 0.8953559258807646,
+    "slo_attainment": 1.0,
+    "queue_p95_s": 0.0,
+    "gpu_s_per_1k_req": 178.143788299601
+   },
+   "cache_aware_local": {
+    "ttft_p95_s": 0.40463629024016345,
+    "ttft_p99_s": 0.4845453806847215,
+    "cache_hit_rate": 0.8953559258807646,
+    "slo_attainment": 1.0,
+    "queue_p95_s": 0.0,
+    "gpu_s_per_1k_req": 176.36846971853825
+   },
+   "humboldt_tier_blind": {
+    "ttft_p95_s": 0.4560726678698135,
+    "ttft_p99_s": 0.8020965296071894,
+    "cache_hit_rate": 0.8943380495587748,
+    "slo_attainment": 1.0,
+    "queue_p95_s": 0.06914391658539339,
+    "gpu_s_per_1k_req": 175.84596393748387
+   },
+   "humboldt": {
+    "ttft_p95_s": 0.40347686424799856,
+    "ttft_p99_s": 0.4765605530574011,
+    "cache_hit_rate": 0.894700719230527,
+    "slo_attainment": 1.0,
+    "queue_p95_s": 0.0,
+    "gpu_s_per_1k_req": 176.3686565894173
+   }
+  }
+ },
+ "mixed_rag": {
+  "prefix": {
+   "geo_least_loaded": {
+    "ttft_p95_s": 2.946439239482199,
+    "ttft_p99_s": 3.908843042071199,
+    "cache_hit_rate": 0.4370183293449216,
+    "slo_attainment": 0.8813533501356263,
+    "queue_p95_s": 0.0,
+    "gpu_s_per_1k_req": 220.69551169758932
+   },
+   "cache_aware_local": {
+    "ttft_p95_s": 0.5282997645950283,
+    "ttft_p99_s": 0.8293753658793128,
+    "cache_hit_rate": 0.8607622259634629,
+    "slo_attainment": 1.0,
+    "queue_p95_s": 0.05865663476981352,
+    "gpu_s_per_1k_req": 181.70115343868721
+   },
+   "humboldt_tier_blind": {
+    "ttft_p95_s": 0.5108996763754046,
+    "ttft_p99_s": 0.6980499107840843,
+    "cache_hit_rate": 0.8610102038789145,
+    "slo_attainment": 0.9999725711777936,
+    "queue_p95_s": 0.005016567924734174,
+    "gpu_s_per_1k_req": 181.67751285624087
+   },
+   "humboldt": {
+    "ttft_p95_s": 0.5108996763754046,
+    "ttft_p99_s": 0.6980499107840843,
+    "cache_hit_rate": 0.8610102038789145,
+    "slo_attainment": 0.9999725711777936,
+    "queue_p95_s": 0.005016567924734174,
+    "gpu_s_per_1k_req": 181.67751285624087
+   }
+  },
+  "cpu": {
+   "geo_least_loaded": {
+    "ttft_p95_s": 2.5396880514392786,
+    "ttft_p99_s": 3.5788895830352594,
+    "cache_hit_rate": 0.4842495519221326,
+    "slo_attainment": 0.9067571869031472,
+    "queue_p95_s": 0.0,
+    "gpu_s_per_1k_req": 216.4090288164457
+   },
+   "cache_aware_local": {
+    "ttft_p95_s": 0.5279708737864077,
+    "ttft_p99_s": 0.8303425020321802,
+    "cache_hit_rate": 0.860645003715742,
+    "slo_attainment": 0.9999743431855501,
+    "queue_p95_s": 0.05134317747421387,
+    "gpu_s_per_1k_req": 181.71254258194034
+   },
+   "humboldt_tier_blind": {
+    "ttft_p95_s": 0.5107330097087377,
+    "ttft_p99_s": 0.6980499107840843,
+    "cache_hit_rate": 0.8610482244291668,
+    "slo_attainment": 0.9999725711777936,
+    "queue_p95_s": 0.005016567924734174,
+    "gpu_s_per_1k_req": 181.67409979100836
+   },
+   "humboldt": {
+    "ttft_p95_s": 0.5068911003236245,
+    "ttft_p99_s": 0.6804684623283631,
+    "cache_hit_rate": 0.8610757707590941,
+    "slo_attainment": 0.9999725711777936,
+    "queue_p95_s": 0.0,
+    "gpu_s_per_1k_req": 181.67175690849848
+   }
+  },
+  "site": {
+   "geo_least_loaded": {
+    "ttft_p95_s": 0.5514669272696304,
+    "ttft_p99_s": 0.6367942386305576,
+    "cache_hit_rate": 0.8674044413919191,
+    "slo_attainment": 1.0,
+    "queue_p95_s": 0.0,
+    "gpu_s_per_1k_req": 183.4430940649617
+   },
+   "cache_aware_local": {
+    "ttft_p95_s": 0.4896781425651508,
+    "ttft_p99_s": 0.5767318623743827,
+    "cache_hit_rate": 0.8674044413919191,
+    "slo_attainment": 1.0,
+    "queue_p95_s": 0.0,
+    "gpu_s_per_1k_req": 181.70408580799256
+   },
+   "humboldt_tier_blind": {
+    "ttft_p95_s": 0.5067144012944984,
+    "ttft_p99_s": 0.675199228423615,
+    "cache_hit_rate": 0.8670227384544786,
+    "slo_attainment": 1.0,
+    "queue_p95_s": 0.028268360317854884,
+    "gpu_s_per_1k_req": 181.16013628844956
+   },
+   "humboldt": {
+    "ttft_p95_s": 0.49070699710441146,
+    "ttft_p99_s": 0.5825533658661218,
+    "cache_hit_rate": 0.8673813635772191,
+    "slo_attainment": 1.0,
+    "queue_p95_s": 0.0,
+    "gpu_s_per_1k_req": 181.7038225877546
+   }
+  },
+  "blend": {
+   "geo_least_loaded": {
+    "ttft_p95_s": 0.4968700366206777,
+    "ttft_p99_s": 0.6113639267586447,
+    "cache_hit_rate": 0.896039317507894,
+    "slo_attainment": 1.0,
+    "queue_p95_s": 0.0,
+    "gpu_s_per_1k_req": 181.38841286950782
+   },
+   "cache_aware_local": {
+    "ttft_p95_s": 0.393738443195367,
+    "ttft_p99_s": 0.46076702009879067,
+    "cache_hit_rate": 0.896039317507894,
+    "slo_attainment": 1.0,
+    "queue_p95_s": 0.0,
+    "gpu_s_per_1k_req": 179.63140816510037
+   },
+   "humboldt_tier_blind": {
+    "ttft_p95_s": 0.4201911938880808,
+    "ttft_p99_s": 0.6113512939570311,
+    "cache_hit_rate": 0.8957333318171246,
+    "slo_attainment": 1.0,
+    "queue_p95_s": 0.0,
+    "gpu_s_per_1k_req": 179.08486350892542
+   },
+   "humboldt": {
+    "ttft_p95_s": 0.39606148867313906,
+    "ttft_p99_s": 0.4609592403338444,
+    "cache_hit_rate": 0.8959690122425888,
+    "slo_attainment": 1.0,
+    "queue_p95_s": 0.0,
+    "gpu_s_per_1k_req": 179.64675289378442
+   }
+  }
+ }
+}

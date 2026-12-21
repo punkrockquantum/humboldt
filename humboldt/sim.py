@@ -19,7 +19,8 @@ from dataclasses import dataclass, field
 
 from .policy import BackendState, ClusterView, RouteRequest, make_policy
 from .prefix import LRUBlockCache, PrefixIndex
-from .workloads import Session, segment_blocks
+from .kvtiers import TieredCache, TierSpec, prefill_seconds
+from .workloads import Session, segment_blocks, segment_chunks
 
 
 @dataclass
@@ -32,6 +33,9 @@ class BackendSpec:
     cache_tokens: int = 400_000
     tier: str = "own"
     cost_per_hour: float = 2.50
+    cpu_cache_tokens: int = 0          # CPU-memory KV tier, e.g. LMCache (0 = none)
+    cpu_load_tps: float = 380_000.0
+    blend: bool = False                # non-prefix chunk reuse, e.g. CacheBlend
 
 
 @dataclass
@@ -40,6 +44,8 @@ class ClusterSpec:
     rtt_ms: dict                 # {(region, site): round-trip ms}
     block_tokens: int = 64
     index_capacity_factor: float = 0.9   # router assumes slightly less cache than real
+    site_cache_tokens: int = 0           # KV store shared by all servers in a site (0 = none)
+    site_load_tps: float = 95_000.0      # ~100 Gb/s for an 8B model
 
 
 def default_cluster(partner: bool = False) -> ClusterSpec:
@@ -61,13 +67,13 @@ def default_cluster(partner: bool = False) -> ClusterSpec:
     return ClusterSpec(backends, rtt)
 
 
-def fleet(sites: dict, partner: bool = False, **spec) -> ClusterSpec:
+def fleet(sites: dict, partner: bool = False, site_cache_tokens: int = 0, **spec) -> ClusterSpec:
     """A larger fleet, e.g. fleet({"london": 16, "virginia": 16})."""
     base = default_cluster(partner)
     backends = [BackendSpec(f"{site[:3]}-{i + 1:02d}", site, **spec) for site, n in sites.items() for i in range(n)]
     if partner:
         backends.append(BackendSpec("partner-fra", "frankfurt", tier="partner", cost_per_hour=3.50))
-    return ClusterSpec(backends, base.rtt_ms)
+    return ClusterSpec(backends, base.rtt_ms, site_cache_tokens=site_cache_tokens)
 
 
 @dataclass
@@ -105,6 +111,8 @@ class _Job:
     reply_blocks: list
     start_at: float = 0.0
     cached: int = 0
+    chunks: tuple = ()
+    reply_chunks: tuple = ()
 
 
 class _Server:
@@ -122,21 +130,36 @@ class SimResult:
 
 
 def simulate(sessions: list[Session], policy_name: str, cluster: ClusterSpec | None = None,
-             ttft_slo_s: float = 2.0, policy_kwargs: dict | None = None) -> SimResult:
+             ttft_slo_s: float = 2.0, policy_kwargs: dict | None = None,
+             router_sees_tiers: bool = True) -> SimResult:
+    """router_sees_tiers=False models a router that only knows about GPU prefix caches,
+    even when the engines also keep context in CPU memory or a shared site store."""
     cluster = cluster or default_cluster()
     bt = cluster.block_tokens
     servers = {b.name: _Server(b, bt) for b in cluster.backends}
     states = [BackendState(b.name, b.site, b.slots, b.prefill_tps, b.decode_tps, bt, b.tier,
                            b.cost_per_hour) for b in cluster.backends]
+    specs = {b.name: TierSpec(b.cpu_cache_tokens, b.cpu_load_tps, b.blend, cluster.site_load_tps)
+             for b in cluster.backends}
+    site_of = {b.name: b.site for b in cluster.backends}
+    sites = {b.site for b in cluster.backends}
+    site_tokens = {s: cluster.site_cache_tokens for s in sites}
+    gpu_tokens = {b.name: b.cache_tokens for b in cluster.backends}
+    truth = TieredCache(gpu_tokens, specs, site_of, site_tokens, bt)
+    tiered = cluster.site_cache_tokens > 0 or any(b.cpu_cache_tokens or b.blend for b in cluster.backends)
+    use_chunks = any(b.blend for b in cluster.backends)
     index = PrefixIndex({b.name: int(b.cache_tokens * cluster.index_capacity_factor) // bt
                          for b in cluster.backends})
-    view = ClusterView(states, cluster.rtt_ms, index)
+    est = TieredCache(gpu_tokens, dict(specs), dict(site_of), site_tokens, bt,
+                      cluster.index_capacity_factor) if tiered and router_sees_tiers else None
+    view = ClusterView(states, cluster.rtt_ms, index, est)
     kw = {"ttft_slo_s": ttft_slo_s, **(policy_kwargs or {})} if policy_name in ("humboldt", "cache_aware_local") else {}
     policy = make_policy(policy_name, **kw)
 
     seq = itertools.count()
     ev: list = []
     history: dict[str, list] = {}       # sid -> block keys so far
+    chist: dict[str, list] = {}         # sid -> chunk keys so far
     tokens: dict[str, int] = {}
     result = SimResult(policy_name)
 
@@ -146,13 +169,18 @@ def simulate(sessions: list[Session], policy_name: str, cluster: ClusterSpec | N
     for s in sessions:
         push(s.start_s, "send", (s, 0))
 
+    def record_route(name, blocks, chunks):
+        index.record(name, blocks)
+        if est is not None:
+            est.store(name, blocks, chunks)
+
     def start(now, srv: _Server, job: _Job):
         srv.busy += 1
         job.start_at = now
-        cached_blocks = srv.cache.match(job.blocks)
-        job.cached = min(job.prompt_tokens, cached_blocks * bt)
-        srv.cache.touch(job.blocks)
-        prefill = max(1, job.prompt_tokens - job.cached) / srv.spec.prefill_tps
+        hit = truth.lookup(srv.spec.name, job.blocks, job.chunks)
+        prefill, job.cached = prefill_seconds(job.prompt_tokens, hit, srv.spec.prefill_tps,
+                                              specs[srv.spec.name], bt)
+        truth.store(srv.spec.name, job.blocks, job.chunks)
         decode = job.output_tokens / srv.spec.decode_tps
         push(now + prefill + decode, "done", (job, prefill, decode))
 
@@ -165,17 +193,21 @@ def simulate(sessions: list[Session], policy_name: str, cluster: ClusterSpec | N
             prev = history.get(sess.sid, [])
             new_blocks = segment_blocks(turn.new_segments, bt, prev[-1] if prev else 0)
             blocks = prev + new_blocks
+            chunks = (chist.get(sess.sid, []) + segment_chunks(turn.new_segments, bt)) if use_chunks else ()
             ptoks = tokens.get(sess.sid, 0) + sum(t for _, t in turn.new_segments)
             reply_blocks = segment_blocks([turn.reply_segment], bt, blocks[-1] if blocks else 0)
-            req = RouteRequest(sess.region, ptoks, blocks, sess.sid, turn.output_tokens)
+            reply_chunks = segment_chunks([turn.reply_segment], bt) if use_chunks else ()
+            req = RouteRequest(sess.region, ptoks, blocks, sess.sid, turn.output_tokens, chunks)
             d = policy.choose(req, view)
             st = view.by_name[d.backend]
             st.inflight += 1
-            index.record(d.backend, blocks)
+            record_route(d.backend, blocks, chunks)
             rtt = view.rtt_s(sess.region, st.site)
             job = _Job(sess, ti, blocks, ptoks, turn.output_tokens, now, now + rtt / 2, rtt,
-                       d.backend, reply_blocks)
+                       d.backend, reply_blocks, chunks=chunks, reply_chunks=reply_chunks)
             history[sess.sid] = blocks + reply_blocks
+            if use_chunks:
+                chist[sess.sid] = list(chunks) + list(reply_chunks)
             tokens[sess.sid] = ptoks + turn.reply_segment[1]
             push(job.arrive_at, "arrive", job)
 
@@ -189,8 +221,8 @@ def simulate(sessions: list[Session], policy_name: str, cluster: ClusterSpec | N
         elif kind == "done":
             job, prefill, decode = payload
             srv = servers[job.backend]
-            srv.cache.touch(job.reply_blocks)
-            index.record(job.backend, job.reply_blocks)
+            truth.store(job.backend, job.reply_blocks, job.reply_chunks)
+            record_route(job.backend, job.reply_blocks, job.reply_chunks)
             st = view.by_name[job.backend]
             st.inflight -= 1
             st.observe_service(prefill + decode)

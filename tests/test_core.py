@@ -104,3 +104,18 @@ def test_stronger_baselines_exist_and_rank_sensibly():
            for p in ("geo_least_loaded", "session_affinity", "cache_aware_local", "humboldt")}
     assert p95["cache_aware_local"] < p95["geo_least_loaded"]
     assert p95["humboldt"] <= p95["cache_aware_local"] * 1.2
+
+
+def test_kv_tiers_serve_context_beyond_gpu_memory():
+    from humboldt.kvtiers import TieredCache, TierSpec, prefill_seconds
+    specs = {"a": TierSpec(cpu_cache_tokens=10_000), "b": TierSpec(cpu_cache_tokens=10_000, blend=True)}
+    tc = TieredCache({"a": 640, "b": 640}, specs, {"a": "x", "b": "x"}, {"x": 100_000}, block_tokens=64)
+    blocks = list(range(50))                       # 3,200 tokens: more than the GPU tier holds
+    tc.store("a", blocks, chunks=[("c", i) for i in range(50)])
+    n1, n2, n3, n4 = tc.lookup("a", blocks)
+    assert n1 == 0 and n2 == 50                    # GPU tier evicted the start; CPU tier has it all
+    assert tc.lookup("b", blocks)[2] == 50         # another GPU in the site loads it from the site store
+    assert tc.lookup("b", [999] + blocks[1:], chunks=[("z", 0)] + [("c", i) for i in range(1, 50)])[3] == 49
+    t_cpu, reused = prefill_seconds(3200, (0, 50, 0, 0), 6000, specs["a"], 64)
+    t_none, _ = prefill_seconds(3200, (0, 0, 0, 0), 6000, specs["a"], 64)
+    assert reused == 3200 and t_cpu < t_none / 10

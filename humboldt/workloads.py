@@ -72,6 +72,26 @@ def _rag(rng, sid, region, t0):
     return s
 
 
+def _rag_multi(rng, sid, region, t0):
+    """RAG as deployed: each question retrieves the top few chunks from a shared corpus,
+    in relevance order, so the same chunk appears at different positions in different
+    prompts. Popular chunks are retrieved far more often than others."""
+    s = Session(sid, "rag_multi", region, t0)
+    segs = [("sys-rag", 400)]
+    for i in range(rng.randint(1, 4)):
+        picks = []
+        while len(picks) < 4:
+            c = min(299, int(rng.paretovariate(1.2)) - 1)
+            if c not in picks:
+                picks.append(c)
+        segs += [(f"chunk-{c}", 400 + (c * 97) % 900) for c in picks]
+        segs.append((f"{sid}-u{i}", rng.randint(30, 100)))
+        out = rng.randint(150, 400)
+        s.turns.append(Turn(segs, out, (f"{sid}-a{i}", out), rng.uniform(5, 20)))
+        segs = []
+    return s
+
+
 def _single(rng, sid, region, t0):
     """Control workload: one-shot, unique prompts. Caching cannot help."""
     s = Session(sid, "single", region, t0)
@@ -80,7 +100,7 @@ def _single(rng, sid, region, t0):
     return s
 
 
-KINDS = {"chat": _chat, "agent": _agent, "rag": _rag, "single": _single}
+KINDS = {"chat": _chat, "agent": _agent, "rag": _rag, "rag_multi": _rag_multi, "single": _single}
 
 MIXES = {
     "chat": {"chat": 1.0},
@@ -88,6 +108,8 @@ MIXES = {
     "rag": {"rag": 1.0},
     "single": {"single": 1.0},
     "mixed": {"chat": 0.45, "agent": 0.25, "rag": 0.2, "single": 0.1},
+    "rag_multi": {"rag_multi": 1.0},
+    "mixed_rag": {"chat": 0.35, "agent": 0.2, "rag_multi": 0.35, "single": 0.1},
 }
 
 
@@ -113,6 +135,15 @@ def segment_blocks(segments: list, block_tokens: int, prev=0) -> list:
         for i in range(max(0, tokens // block_tokens)):
             prev = hash((prev, seg_id, i))
             keys.append(prev)
+    return keys
+
+
+def segment_chunks(segments: list, block_tokens: int) -> list:
+    """Position-independent keys: the same chunk gets the same keys wherever it appears."""
+    keys = []
+    for seg_id, tokens in segments:
+        for i in range(max(0, tokens // block_tokens)):
+            keys.append(hash(("chunk", seg_id, i)))
     return keys
 
 

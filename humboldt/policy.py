@@ -52,6 +52,7 @@ class RouteRequest:
     block_hashes: Sequence
     session_key: str = ""
     max_output_tokens: int = 256
+    chunk_keys: Sequence = ()       # position-independent block keys, for engines that blend
 
 
 @dataclass
@@ -67,11 +68,12 @@ class Decision:
 class ClusterView:
     """What a policy may look at: backends, network RTTs, the prefix index."""
 
-    def __init__(self, backends: Sequence[BackendState], rtt_ms: dict, index: PrefixIndex):
+    def __init__(self, backends: Sequence[BackendState], rtt_ms: dict, index: PrefixIndex, tiers=None):
         self.backends = list(backends)
         self.by_name = {b.name: b for b in self.backends}
         self.rtt_ms = rtt_ms      # {(client_region, site): ms}
         self.index = index
+        self.tiers = tiers        # optional humboldt.kvtiers.TieredCache: CPU and site-shared tiers
 
     def rtt_s(self, region: str, site: str) -> float:
         if (region, site) in self.rtt_ms:
@@ -150,20 +152,58 @@ class Humboldt(Policy):
     name = "humboldt"
 
     def __init__(self, ttft_slo_s: float = 2.0, overload_factor: float = 1.5,
-                 load_weight: float = 0.25):
+                 load_weight: float = 0.25, cross_site_util: float = 0.85, cross_site_min_s: float = 0.05):
         self.ttft_slo_s = ttft_slo_s
         self.overload_factor = overload_factor   # never queue beyond slots * factor
         # Penalty for utilisation below saturation. Without it, cache affinity
         # piles sessions onto whichever GPU warmed up first (hot-spotting).
         self.load_weight = load_weight
+        # Leaving the caller's nearest site: when that site is busy (mean utilisation at or
+        # above cross_site_util), balance load across sites on the full score; otherwise move
+        # only for a predicted wait at least cross_site_min_s shorter. None disables the rule.
+        self.cross_site_util = cross_site_util
+        self.cross_site_min_s = cross_site_min_s
+        # How many different conversations have used each prompt block. Content many
+        # conversations share (documents, common system prompts) is worth caching in
+        # every site; following it abroad would leave the caller's site cold for good.
+        self._seen: dict = {}
+        self.shared_after = 3
+
+    def _note_sharing(self, req: RouteRequest) -> None:
+        seen = self._seen
+        if len(seen) > 2_000_000:
+            seen.clear()
+        for h in req.block_hashes:
+            last, n = seen.get(h, (None, 0))
+            if last != req.session_key:
+                seen[h] = (req.session_key, n + 1)
+
+    def _cached_blocks(self, view: ClusterView, name: str, req: RouteRequest) -> int:
+        if view.tiers is not None and name in view.tiers.gpu:
+            return sum(view.tiers.lookup(name, req.block_hashes)[:3])
+        return view.index.match(name, req.block_hashes)
+
+    def _mostly_shared(self, view: ClusterView, req: RouteRequest, local: str, remote: str) -> bool:
+        """Is the context the remote GPU has, and the local one lacks, mostly widely shared?"""
+        a, b = self._cached_blocks(view, local, req), self._cached_blocks(view, remote, req)
+        extra = req.block_hashes[a:b]
+        if not extra:
+            return False
+        shared = sum(1 for h in extra if self._seen.get(h, (None, 0))[1] >= self.shared_after)
+        return shared >= 0.5 * len(extra)
 
     def estimate(self, req: RouteRequest, b: BackendState, view: ClusterView) -> tuple[float, int]:
-        cached_blocks = view.index.match(b.name, req.block_hashes)
-        cached = min(req.prompt_tokens, cached_blocks * b.block_tokens)
-        uncached = max(1, req.prompt_tokens - cached)
         waiting = b.reported_waiting if b.reported_waiting is not None else max(0, b.inflight - b.slots + 1)
         queue_s = waiting * b.avg_service_s / b.slots
-        prefill_s = uncached / b.prefill_tps
+        tiers = view.tiers
+        if tiers is not None and b.name in tiers.gpu:
+            from .kvtiers import prefill_seconds
+            hit = tiers.lookup(b.name, req.block_hashes, req.chunk_keys)
+            prefill_s, cached = prefill_seconds(req.prompt_tokens, hit, b.prefill_tps, tiers.specs[b.name], b.block_tokens)
+        else:
+            cached_blocks = view.index.match(b.name, req.block_hashes)
+            cached = min(req.prompt_tokens, cached_blocks * b.block_tokens)
+            prefill_s = max(1, req.prompt_tokens - cached) / b.prefill_tps
         return view.rtt_s(req.client_region, b.site) + queue_s + prefill_s, cached
 
     def _best(self, req, view, pool):
@@ -174,17 +214,33 @@ class Humboldt(Policy):
             score = est + self.load_weight * util * b.avg_service_s
             if b.inflight >= b.slots * self.overload_factor:
                 score += 1000.0   # hard back-pressure: never pile onto a full GPU
-            scored[b.name] = (score, cached, util)
+            scored[b.name] = (score, cached, util, est)
         # ties (e.g. a brand-new session, nothing cached) go to the least-loaded
         name = min(scored, key=lambda n: (round(scored[n][0], 3), scored[n][2], n))
+        self._est = {k: v[3] for k, v in scored.items()}   # predicted TTFT, without the load-spreading term
         return name, {k: v[:2] for k, v in scored.items()}
 
     def choose(self, req, view, exclude=frozenset()):
+        if not exclude:
+            self._note_sharing(req)
         own = [b for b in view.healthy("own") if b.name not in exclude]
         partner = [b for b in view.healthy("partner") if b.name not in exclude]
         name, scored = self._best(req, view, own or partner)
         reason = "lowest expected TTFT"
-        if partner and own and scored[name][0] > self.ttft_slo_s:
+        if own and self.cross_site_util is not None:
+            near = min(view.rtt_s(req.client_region, b.site) for b in own)
+            local = [b for b in own if view.rtt_s(req.client_region, b.site) <= near + 1e-9]
+            if name not in {b.name for b in local}:
+                site_util = sum(b.inflight / b.slots for b in local) / len(local)
+                ln = min((b.name for b in local), key=lambda n: (round(scored[n][0], 3), n))
+                if site_util >= self.cross_site_util:
+                    reason = "nearest site busy: balancing across sites"
+                elif self._est[name] < self._est[ln] - self.cross_site_min_s and \
+                        not self._mostly_shared(view, req, ln, name):
+                    reason = "another site holds this conversation and answers sooner"
+                else:
+                    name, reason = ln, "lowest expected TTFT in nearest site"
+        if partner and own and self._est.get(name, scored[name][0]) > self.ttft_slo_s:
             p_name, p_scored = self._best(req, view, partner)
             if p_scored[p_name][0] < scored[name][0]:
                 name, scored = p_name, {**scored, **p_scored}
@@ -247,4 +303,7 @@ POLICIES = {
 
 def make_policy(name: str, **kw) -> Policy:
     cls = POLICIES[name]
-    return cls(**{k: v for k, v in kw.items() if v is not None}) if issubclass(cls, Humboldt) else cls()
+    if not issubclass(cls, Humboldt):
+        return cls()
+    # load_weight=None means "use the default"; for the cross-site rule None means "off"
+    return cls(**{k: v for k, v in kw.items() if v is not None or k == "cross_site_util"})

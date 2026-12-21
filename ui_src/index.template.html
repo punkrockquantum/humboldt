@@ -361,6 +361,11 @@ details.figs summary{cursor:pointer;font-size:14px;font-weight:600}
           <div><label class="f" for="c-decode">Output tokens/s</label><input id="c-decode" type="number" min="1"></div>
           <div><label class="f" for="c-cache">Cache tokens</label><input id="c-cache" type="number" min="1000" step="1000"></div>
         </div>
+        <div class="row">
+          <div><label class="f" for="c-cpucache">CPU memory cache, tokens</label><input id="c-cpucache" type="number" min="0" step="100000" placeholder="0">
+            <div class="hint">If the server keeps context in CPU memory too, for example with LMCache.</div></div>
+          <div><label class="check" style="margin-top:30px;border:0"><input type="checkbox" id="c-blend"><div><b>Reuses document chunks</b><span>Cached chunks are reused wherever they appear in a prompt, for example with CacheBlend.</span></div></label></div>
+        </div>
       </details>
     </div></div>
 
@@ -740,7 +745,7 @@ const versus = (() => {
       const C = R.cache_aware_local, U = SHOW.uneven_callers_p99;
       note += ` Open-source cache-aware routers that work inside one site (llm-d and NVIDIA Dynamo style) close most of this gap: against them Humboldt's p99 is ${fmt(C.ttft_p99_s, 2)} s to ${fmt(Hh.ttft_p99_s, 2)} s, with ${fmt((cap.humboldt / cap.cache_aware_local - 1) * 100)}% more capacity because it can use the other site. The difference is largest when demand is uneven: with 70% of callers in London, p99 is ${fmt(U.cache_aware_local, 1)} s against ${fmt(U.humboldt, 1)} s.`;
     }
-    note += " Gains shrink on GPUs with much less room for cached context, and on one-off questions. A pilot measures the real figure on your own traffic.";
+    note += " If servers also share cached context across a site (for example with LMCache), routing inside a site matters much less and Humboldt's gain comes from balancing across sites. Gains shrink on GPUs with much less room for cached context, and on one-off questions. A pilot measures the real figure on your own traffic.";
     $("#bench-note").textContent = note;
   }
   return {setup, kick};
@@ -899,6 +904,7 @@ function openDrawer(c) {
   F("newsite").value = "";
   document.querySelector(`input[name=c-tier][value=${c ? c.tier : "own"}]`).checked = true;
   F("cost").value = c && c.cost_per_hour != null ? c.cost_per_hour : "";
+  F("cpucache").value = c && c.cpu_cache_tokens ? c.cpu_cache_tokens : ""; F("blend").checked = !!(c && c.blend);
   if (c) { F("count").value = c.gpu_count; F("slots").value = c.slots; F("prefill").value = c.prefill_tps; F("decode").value = c.decode_tps; F("cache").value = c.cache_tokens; $("#c-est-note").textContent = "Current figures. Change the GPU or model to re-estimate."; }
   else refreshEstimate(true);
   const d = $("#drawer"); d.hidden = false;
@@ -938,7 +944,8 @@ async function saveConnector() {
   if (!site) { err.textContent = "Name the new site."; F("newsite").focus(); return; }
   const body = {url, site, provider: F("provider").value, gpu: F("gpu").value, gpu_count: +F("count").value || 1, model: F("model").value,
     tier: document.querySelector("input[name=c-tier]:checked").value, slots: +F("slots").value, prefill_tps: +F("prefill").value,
-    decode_tps: +F("decode").value, cache_tokens: +F("cache").value};
+    decode_tps: +F("decode").value, cache_tokens: +F("cache").value,
+    cpu_cache_tokens: +F("cpucache").value || 0, blend: F("blend").checked};
   if (F("cost").value !== "") body.cost_per_hour = +F("cost").value;
   body.credential = F("cred").value || null;
   $("#c-save").disabled = true;
@@ -987,6 +994,9 @@ function renderRouting() {
       <select id="ab-ctl" style="max-width:320px">${pol.filter(p => p.id !== "humboldt").map(p => `<option value="${p.id}" ${p.id === r.ab_test.control_policy ? "selected" : ""}>${esc(policyName(p.id))}</option>`).join("")}</select>
     </div>
   </div></div>
+  <div class="panel"><div class="lbl"><b>Shared cache per site</b><span>If servers in a site share a context store (for example LMCache's shared or peer-to-peer store), its size in tokens. 0 means none.</span></div><div>
+    <input type="number" id="sitecache" min="0" step="1000000" value="${r.site_cache_tokens || 0}" style="max-width:260px" aria-label="Shared cache per site in tokens">
+  </div></div>
   <div class="panel"><div class="lbl"><b>Network distance</b><span>Round trip in milliseconds from each caller region to each site.</span></div><div style="overflow-x:auto">
     <table class="dist"><tr><th>From</th>${siteList.map(s => `<th class="num">${esc(cap(s))}</th>`).join("")}</tr>
     ${regions.map(reg => `<tr><td>${esc(cap(reg))}</td>${siteList.map(s => `<td class="num"><input type="number" min="0" step="1" data-reg="${esc(reg)}" data-site="${esc(s)}" value="${dist(reg, s) ?? ""}" aria-label="${esc(cap(reg))} to ${esc(cap(s))} in ms"></td>`).join("")}</tr>`).join("")}
@@ -1001,7 +1011,7 @@ function renderRouting() {
   f.onsubmit = async e => {
     e.preventDefault();
     const body = {policy: f.querySelector("input[name=policy]:checked").value, ttft_slo_s: +$("#slo").value, load_weight: +$("#lw").value,
-      default_region: $("#defregion").value, ab_test: {enabled: $("#ab-on").checked, treatment_pct: +$("#ab-pct").value, control_policy: $("#ab-ctl").value},
+      default_region: $("#defregion").value, site_cache_tokens: +$("#sitecache").value || 0, ab_test: {enabled: $("#ab-on").checked, treatment_pct: +$("#ab-pct").value, control_policy: $("#ab-ctl").value},
       rtt_ms: [...f.querySelectorAll("input[data-reg]")].filter(i => i.value !== "").map(i => ({region: i.dataset.reg, site: i.dataset.site, ms: +i.value}))};
     try { S.routing = await api("PUT", "/humboldt/routing", body); toast("Routing saved"); renderFigures(); }
     catch (err) { $("#r-error").textContent = err.message; }
