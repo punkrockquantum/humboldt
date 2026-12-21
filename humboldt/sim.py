@@ -61,6 +61,15 @@ def default_cluster(partner: bool = False) -> ClusterSpec:
     return ClusterSpec(backends, rtt)
 
 
+def fleet(sites: dict, partner: bool = False, **spec) -> ClusterSpec:
+    """A larger fleet, e.g. fleet({"london": 16, "virginia": 16})."""
+    base = default_cluster(partner)
+    backends = [BackendSpec(f"{site[:3]}-{i + 1:02d}", site, **spec) for site, n in sites.items() for i in range(n)]
+    if partner:
+        backends.append(BackendSpec("partner-fra", "frankfurt", tier="partner", cost_per_hour=3.50))
+    return ClusterSpec(backends, base.rtt_ms)
+
+
 @dataclass
 class Record:
     sid: str
@@ -76,6 +85,10 @@ class Record:
     e2e_s: float
     queue_s: float
     gpu_s: float
+    t_sent: float = 0.0
+    t_start: float = 0.0
+    t_done: float = 0.0
+    prefill_s: float = 0.0
 
 
 @dataclass
@@ -192,6 +205,7 @@ def simulate(sessions: list[Session], policy_name: str, cluster: ClusterSpec | N
                 e2e_s=job.rtt_s + queue_s + prefill + decode,
                 queue_s=queue_s,
                 gpu_s=(prefill + decode) / srv.spec.slots,
+                t_sent=job.sent_at, t_start=job.start_at, t_done=now, prefill_s=prefill,
             ))
             nxt = job.turn + 1
             if nxt < len(job.sess.turns):

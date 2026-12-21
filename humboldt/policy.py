@@ -7,6 +7,7 @@ Baselines (how GPU clouds commonly balance inference today):
   round_robin      - rotate across every backend
   least_loaded     - fewest in-flight requests
   geo_round_robin  - nearest site, then rotate within it
+  geo_least_loaded - nearest site, then fewest in-flight (Envoy / k8s least-request)
 
 Humboldt:
   humboldt         - minimise *expected time to first token*:
@@ -127,6 +128,21 @@ class GeoRoundRobin(Policy):
         return Decision(b.name, self.name, reason=f"nearest site {b.site}")
 
 
+class GeoLeastLoaded(Policy):
+    """Nearest site, then fewest in-flight requests: a typical production setup
+    (geo DNS in front of an Envoy / Kubernetes least-request balancer)."""
+
+    name = "geo_least_loaded"
+
+    def choose(self, req, view, exclude=frozenset()):
+        pool = [b for b in view.healthy("own") if b.name not in exclude] or \
+               [b for b in view.healthy() if b.name not in exclude]
+        nearest = min(view.rtt_s(req.client_region, b.site) for b in pool)
+        local = [b for b in pool if view.rtt_s(req.client_region, b.site) <= nearest + 1e-9]
+        b = min(local, key=lambda b: (b.inflight / b.slots, b.name))
+        return Decision(b.name, self.name, reason=f"nearest site {b.site}, least loaded")
+
+
 class Humboldt(Policy):
     """Cache-, load- and network-aware routing on expected TTFT."""
 
@@ -183,6 +199,7 @@ POLICIES = {
     "round_robin": RoundRobin,
     "least_loaded": LeastLoaded,
     "geo_round_robin": GeoRoundRobin,
+    "geo_least_loaded": GeoLeastLoaded,
     "humboldt": Humboldt,
 }
 

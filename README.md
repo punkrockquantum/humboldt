@@ -36,6 +36,17 @@ By workload (p95 TTFT at 1.0 conversations/s, best baseline → Humboldt):
 
 The control row matters: when nothing is shared, there is nothing to gain, and Humboldt matches the best baseline instead of making things worse.
 
+**At fleet scale the gap widens.** On 32 H100s across London and Virginia at busy-hour load (about 100 requests a second, the same arrivals for both), with vLLM prefix caching on every GPU and a stronger baseline (nearest site, then least-loaded GPU, as an Envoy or Kubernetes least-request balancer does):
+
+| | Typical routing | Humboldt |
+|---|---|---|
+| Prompt tokens rebuilt from scratch | 54% | **11%** |
+| p95 time to first token | 3.7 s | **0.6 s** |
+| Requests answered within 2 s | 73% | **100%** |
+| New conversations a second before requests queue | 16 | **22 (+38%)** |
+
+Spread across 16 GPUs per site, consecutive turns of a conversation rarely land on the same GPU, so typical routing loses most of the benefit of prefix caching. The console's opening comparison replays this simulation (`python -m humboldt.showcase` regenerates it).
+
 **Live check.** The same routing code running as the real gateway in front of four mock vLLM-style servers: p95 TTFT 1.68 s → 0.71 s against the best baseline, cache reuse 82% → 91%.
 
 **Limits.** These numbers come from a model of a fleet, not a customer's fleet. The size of the gain depends on how much context the traffic shares. The baselines have prefix caching switched on, so fleets without it would gain more. Decode speed is modelled as constant per sequence. A pilot replaces all of this with the customer's own traffic.
@@ -61,7 +72,7 @@ pytest -q
 
 The gateway serves a web console at `/ui`:
 
-- **Fleet:** a live map of where requests go, from caller regions to servers, with time to first token, cache reuse, router overhead and the pilot comparison.
+- **Fleet:** opens with a side-by-side replay of a busy hour on 32 GPUs, typical routing against Humboldt. Below it, a live map of where requests go, from caller regions to servers, with time to first token, cache reuse, router overhead and the pilot comparison.
 - **Connectors:** add an inference endpoint (your own vLLM or SGLang server, a Hyperstack or Shadeform machine, or a provider API such as Together, Fireworks or Groq). Test the connection to list the models it serves, then pick the GPU, model and site from dropdowns. Routing figures are estimated from the GPU and model, and you can edit them.
 - **Routing:** choose the policy, latency target, spread versus stickiness, default region, pilot split and network distances.
 - **Decisions:** the latest routing decisions and the reason for each.
@@ -119,6 +130,7 @@ humboldt/mock.py       vLLM-style mock server with prefix cache and emulated net
 humboldt/report.py     HTML benchmark report
 humboldt/auth.py       console sign-in, sessions, password reset
 humboldt/catalog.py    GPUs, models, providers, and first estimates of routing figures
+humboldt/showcase.py   fleet-scale replay data for the console's comparison
 humboldt/ui/           the console (built from ui_src/ by scripts/build_ui.py)
 bench/run_sim.py       simulation benchmark: workloads, capacity sweep, spillover
 bench/live.py          replays a workload through a running gateway
