@@ -1,0 +1,231 @@
+"""Discrete-event simulator of a multi-site GPU inference fleet.
+
+Each backend models a vLLM-style server: a fixed number of concurrent slots,
+a prefix KV cache (LRU over prompt blocks), prefill cost proportional to the
+*uncached* prompt tokens, and decode cost proportional to output tokens.
+Sessions are closed-loop: the next turn is sent only after the previous reply
+arrives plus a think time, as with real chat and agent traffic.
+
+The router inside the simulator runs the exact same policy code as the live
+gateway (humboldt.policy).
+"""
+from __future__ import annotations
+
+import heapq
+import itertools
+import math
+from collections import deque
+from dataclasses import dataclass, field
+
+from .policy import BackendState, ClusterView, RouteRequest, make_policy
+from .prefix import LRUBlockCache, PrefixIndex
+from .workloads import Session, segment_blocks
+
+
+@dataclass
+class BackendSpec:
+    name: str
+    site: str
+    slots: int = 16
+    prefill_tps: float = 4000.0
+    decode_tps: float = 50.0
+    cache_tokens: int = 400_000
+    tier: str = "own"
+    cost_per_hour: float = 2.50
+
+
+@dataclass
+class ClusterSpec:
+    backends: list
+    rtt_ms: dict                 # {(region, site): round-trip ms}
+    block_tokens: int = 64
+    index_capacity_factor: float = 0.9   # router assumes slightly less cache than real
+
+
+def default_cluster(partner: bool = False) -> ClusterSpec:
+    """Two sites with two GPUs each; optionally one partner GPU for spillover.
+
+    Fair comparisons use partner=False so every policy has identical hardware.
+    """
+    backends = [
+        BackendSpec("lon-1", "london"), BackendSpec("lon-2", "london"),
+        BackendSpec("va-1", "virginia"), BackendSpec("va-2", "virginia"),
+    ]
+    if partner:
+        backends.append(BackendSpec("partner-fra", "frankfurt", tier="partner", cost_per_hour=3.50))
+    rtt = {
+        ("london", "london"): 2, ("frankfurt", "london"): 15, ("virginia", "london"): 75,
+        ("london", "virginia"): 75, ("frankfurt", "virginia"): 90, ("virginia", "virginia"): 2,
+        ("london", "frankfurt"): 15, ("frankfurt", "frankfurt"): 2, ("virginia", "frankfurt"): 90,
+    }
+    return ClusterSpec(backends, rtt)
+
+
+@dataclass
+class Record:
+    sid: str
+    kind: str
+    region: str
+    turn: int
+    backend: str
+    tier: str
+    prompt_tokens: int
+    cached_tokens: int
+    output_tokens: int
+    ttft_s: float
+    e2e_s: float
+    queue_s: float
+    gpu_s: float
+
+
+@dataclass
+class _Job:
+    sess: Session
+    turn: int
+    blocks: list
+    prompt_tokens: int
+    output_tokens: int
+    sent_at: float
+    arrive_at: float
+    rtt_s: float
+    backend: str
+    reply_blocks: list
+    start_at: float = 0.0
+    cached: int = 0
+
+
+class _Server:
+    def __init__(self, spec: BackendSpec, block_tokens: int):
+        self.spec = spec
+        self.cache = LRUBlockCache(spec.cache_tokens // block_tokens)
+        self.busy = 0
+        self.queue: deque = deque()
+
+
+@dataclass
+class SimResult:
+    policy: str
+    records: list = field(default_factory=list)
+
+
+def simulate(sessions: list[Session], policy_name: str, cluster: ClusterSpec | None = None,
+             ttft_slo_s: float = 2.0, policy_kwargs: dict | None = None) -> SimResult:
+    cluster = cluster or default_cluster()
+    bt = cluster.block_tokens
+    servers = {b.name: _Server(b, bt) for b in cluster.backends}
+    states = [BackendState(b.name, b.site, b.slots, b.prefill_tps, b.decode_tps, bt, b.tier,
+                           b.cost_per_hour) for b in cluster.backends]
+    index = PrefixIndex({b.name: int(b.cache_tokens * cluster.index_capacity_factor) // bt
+                         for b in cluster.backends})
+    view = ClusterView(states, cluster.rtt_ms, index)
+    kw = {"ttft_slo_s": ttft_slo_s, **(policy_kwargs or {})} if policy_name == "humboldt" else {}
+    policy = make_policy(policy_name, **kw)
+
+    seq = itertools.count()
+    ev: list = []
+    history: dict[str, list] = {}       # sid -> block keys so far
+    tokens: dict[str, int] = {}
+    result = SimResult(policy_name)
+
+    def push(t, kind, payload):
+        heapq.heappush(ev, (t, next(seq), kind, payload))
+
+    for s in sessions:
+        push(s.start_s, "send", (s, 0))
+
+    def start(now, srv: _Server, job: _Job):
+        srv.busy += 1
+        job.start_at = now
+        cached_blocks = srv.cache.match(job.blocks)
+        job.cached = min(job.prompt_tokens, cached_blocks * bt)
+        srv.cache.touch(job.blocks)
+        prefill = max(1, job.prompt_tokens - job.cached) / srv.spec.prefill_tps
+        decode = job.output_tokens / srv.spec.decode_tps
+        push(now + prefill + decode, "done", (job, prefill, decode))
+
+    while ev:
+        now, _, kind, payload = heapq.heappop(ev)
+
+        if kind == "send":
+            sess, ti = payload
+            turn = sess.turns[ti]
+            prev = history.get(sess.sid, [])
+            new_blocks = segment_blocks(turn.new_segments, bt, prev[-1] if prev else 0)
+            blocks = prev + new_blocks
+            ptoks = tokens.get(sess.sid, 0) + sum(t for _, t in turn.new_segments)
+            reply_blocks = segment_blocks([turn.reply_segment], bt, blocks[-1] if blocks else 0)
+            req = RouteRequest(sess.region, ptoks, blocks, sess.sid, turn.output_tokens)
+            d = policy.choose(req, view)
+            st = view.by_name[d.backend]
+            st.inflight += 1
+            index.record(d.backend, blocks)
+            rtt = view.rtt_s(sess.region, st.site)
+            job = _Job(sess, ti, blocks, ptoks, turn.output_tokens, now, now + rtt / 2, rtt,
+                       d.backend, reply_blocks)
+            history[sess.sid] = blocks + reply_blocks
+            tokens[sess.sid] = ptoks + turn.reply_segment[1]
+            push(job.arrive_at, "arrive", job)
+
+        elif kind == "arrive":
+            srv = servers[payload.backend]
+            if srv.busy < srv.spec.slots:
+                start(now, srv, payload)
+            else:
+                srv.queue.append(payload)
+
+        elif kind == "done":
+            job, prefill, decode = payload
+            srv = servers[job.backend]
+            srv.cache.touch(job.reply_blocks)
+            index.record(job.backend, job.reply_blocks)
+            st = view.by_name[job.backend]
+            st.inflight -= 1
+            st.observe_service(prefill + decode)
+            srv.busy -= 1
+            if srv.queue:
+                start(now, srv, srv.queue.popleft())
+            queue_s = job.start_at - job.arrive_at
+            result.records.append(Record(
+                job.sess.sid, job.sess.kind, job.sess.region, job.turn, job.backend,
+                srv.spec.tier, job.prompt_tokens, job.cached, job.output_tokens,
+                ttft_s=job.rtt_s + queue_s + prefill,
+                e2e_s=job.rtt_s + queue_s + prefill + decode,
+                queue_s=queue_s,
+                gpu_s=(prefill + decode) / srv.spec.slots,
+            ))
+            nxt = job.turn + 1
+            if nxt < len(job.sess.turns):
+                push(now + job.rtt_s / 2 + job.sess.turns[job.turn].think_s, "send", (job.sess, nxt))
+
+    return result
+
+
+# ------------------------------------------------------------------ metrics
+
+def pct(values, p):
+    if not values:
+        return float("nan")
+    v = sorted(values)
+    k = (len(v) - 1) * p / 100
+    lo, hi = math.floor(k), math.ceil(k)
+    return v[lo] + (v[hi] - v[lo]) * (k - lo)
+
+
+def summarise(records: list[Record], ttft_slo_s: float = 2.0) -> dict:
+    if not records:
+        return {}
+    ttft = [r.ttft_s for r in records]
+    prompt = sum(r.prompt_tokens for r in records)
+    return {
+        "requests": len(records),
+        "ttft_p50_s": pct(ttft, 50),
+        "ttft_p95_s": pct(ttft, 95),
+        "ttft_p99_s": pct(ttft, 99),
+        "e2e_p50_s": pct([r.e2e_s for r in records], 50),
+        "e2e_p95_s": pct([r.e2e_s for r in records], 95),
+        "queue_p95_s": pct([r.queue_s for r in records], 95),
+        "cache_hit_rate": sum(r.cached_tokens for r in records) / prompt if prompt else 0.0,
+        "gpu_s_per_1k_req": 1000 * sum(r.gpu_s for r in records) / len(records),
+        "slo_attainment": sum(1 for t in ttft if t <= ttft_slo_s) / len(ttft),
+        "partner_share": sum(1 for r in records if r.tier == "partner") / len(records),
+    }

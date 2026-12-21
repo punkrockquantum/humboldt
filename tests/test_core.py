@@ -1,0 +1,96 @@
+from humboldt.policy import BackendState, ClusterView, Humboldt, GeoRoundRobin, RouteRequest
+from humboldt.prefix import LRUBlockCache, PrefixIndex, chain_hashes
+from humboldt.sim import default_cluster, simulate, summarise
+from humboldt.workloads import generate
+
+
+def test_chain_hashes_share_exactly_the_common_prefix():
+    a = "x" * 1024 + "A" * 1024
+    b = "x" * 1024 + "B" * 1024
+    ha, hb = chain_hashes(a, 64), chain_hashes(b, 64)
+    assert len(ha) == len(hb) == 8
+    assert ha[:4] == hb[:4] and ha[4] != hb[4]
+    # a later difference never makes earlier blocks differ, and vice versa
+    c = "y" + a[1:]
+    assert chain_hashes(c, 64)[0] != ha[0] and chain_hashes(c, 64)[-1] != ha[-1]
+
+
+def test_lru_evicts_oldest_and_match_is_leading_only():
+    c = LRUBlockCache(3)
+    c.touch([1, 2, 3])
+    assert c.match([1, 2, 3, 4]) == 3
+    c.touch([4])                    # evicts 1
+    assert c.match([1, 2, 3]) == 0  # prefix broken at block 1
+    assert c.match([2, 3, 4]) == 3
+
+
+def _view(backends, rtt=None):
+    idx = PrefixIndex({b.name: 10_000 for b in backends})
+    return ClusterView(backends, rtt or {}, idx), idx
+
+
+def test_humboldt_follows_the_cache():
+    bs = [BackendState("a", "london"), BackendState("b", "london")]
+    view, idx = _view(bs)
+    hashes = list(range(100))       # 6,400 tokens
+    idx.record("b", hashes)
+    d = Humboldt().choose(RouteRequest("london", 6400, hashes), view)
+    assert d.backend == "b" and d.est_cached_tokens == 6400
+
+
+def test_new_session_ties_go_to_least_loaded():
+    bs = [BackendState("a", "london", inflight=5), BackendState("b", "london", inflight=1)]
+    view, _ = _view(bs)
+    assert Humboldt(load_weight=0).choose(RouteRequest("london", 500, [1, 2]), view).backend == "b"
+
+
+def test_back_pressure_overrides_cache_affinity():
+    bs = [BackendState("a", "london", slots=4, inflight=6), BackendState("b", "london", slots=4)]
+    view, idx = _view(bs)
+    idx.record("a", list(range(50)))
+    assert Humboldt().choose(RouteRequest("london", 3200, list(range(50))), view).backend == "b"
+
+
+def test_spillover_only_when_own_capacity_misses_slo():
+    own = BackendState("own", "london", slots=4, inflight=5, avg_service_s=8.0)
+    partner = BackendState("p", "frankfurt", tier="partner")
+    view, _ = _view([own, partner], {("london", "frankfurt"): 15})
+    req = RouteRequest("london", 500, [])
+    assert Humboldt(ttft_slo_s=2.0).choose(req, view).backend == "p"
+    own.inflight = 0
+    assert Humboldt(ttft_slo_s=2.0).choose(req, view).backend == "own"
+
+
+def test_geo_round_robin_stays_in_nearest_site():
+    bs = [BackendState("l1", "london"), BackendState("v1", "virginia")]
+    view, _ = _view(bs, {("london", "london"): 2, ("london", "virginia"): 75})
+    p = GeoRoundRobin()
+    assert {p.choose(RouteRequest("london", 10, []), view).backend for _ in range(4)} == {"l1"}
+
+
+def test_simulation_humboldt_beats_best_baseline_on_mixed_traffic():
+    s = generate("mixed", 1.0, 120, seed=3)
+    h = summarise(simulate(s, "humboldt").records)
+    g = summarise(simulate(s, "geo_round_robin").records)
+    assert h["ttft_p95_s"] < 0.7 * g["ttft_p95_s"]
+    assert h["cache_hit_rate"] > g["cache_hit_rate"]
+
+
+def test_simulation_control_workload_shows_no_gain():
+    s = generate("single", 1.0, 120, seed=3)
+    h = summarise(simulate(s, "humboldt").records)
+    g = summarise(simulate(s, "geo_round_robin").records)
+    assert h["cache_hit_rate"] == 0
+    assert abs(h["ttft_p95_s"] - g["ttft_p95_s"]) / g["ttft_p95_s"] < 0.15
+
+
+def test_simulation_is_deterministic():
+    s = generate("chat", 0.5, 60, seed=5)
+    a = summarise(simulate(s, "humboldt").records)
+    b = summarise(simulate(s, "humboldt").records)
+    assert a == b
+
+
+def test_partner_backend_absent_by_default():
+    assert all(b.tier == "own" for b in default_cluster().backends)
+    assert any(b.tier == "partner" for b in default_cluster(partner=True).backends)

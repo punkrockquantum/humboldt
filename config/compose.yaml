@@ -1,0 +1,31 @@
+# Humboldt gateway configuration.
+# Point `url` at any OpenAI-compatible inference server: vLLM, SGLang, TGI,
+# or a provider API. This example uses the bundled mock backends (deploy/local_demo.sh).
+
+policy: humboldt            # humboldt | geo_round_robin | least_loaded | round_robin
+ttft_slo_s: 2.0             # latency target used for spillover decisions
+default_region: london      # caller region when X-Client-Region is absent
+block_tokens: 64            # match the backend's KV block size where known
+index_capacity_factor: 0.9  # assume a little less cache than advertised
+scrape_interval_s: 2        # how often to read backend /metrics (vLLM format)
+allow_policy_override: true # lets bench/live.py force a policy; disable in production
+
+ab_test:                    # live A/B for paid pilots: split by session
+  enabled: false
+  treatment_pct: 50
+  control_policy: geo_round_robin
+
+# Round-trip ms from caller region to backend site.
+rtt_ms:
+  london:    {london: 2,  virginia: 75, frankfurt: 15}
+  frankfurt: {london: 15, virginia: 90, frankfurt: 2}
+  virginia:  {london: 75, virginia: 2,  frankfurt: 90}
+
+backends:
+  - {name: lon-1, url: "http://lon-1:9001", site: london,   slots: 16, prefill_tps: 4000, cache_tokens: 400000}
+  - {name: lon-2, url: "http://lon-2:9002", site: london,   slots: 16, prefill_tps: 4000, cache_tokens: 400000}
+  - {name: va-1,  url: "http://va-1:9003", site: virginia, slots: 16, prefill_tps: 4000, cache_tokens: 400000}
+  - {name: va-2,  url: "http://va-2:9004", site: virginia, slots: 16, prefill_tps: 4000, cache_tokens: 400000}
+  # Spillover capacity at a partner provider, used only when own GPUs would miss the SLO:
+  # - {name: partner-fra, url: "https://api.partner.example/v1/..", site: frankfurt, tier: partner,
+  #    api_key_env: PARTNER_API_KEY, model: "meta-llama/Llama-3.1-8B-Instruct"}

@@ -1,0 +1,16 @@
+# Gateway + four mock backends. In production, delete the mocks and point
+# config backends at real vLLM / SGLang / provider endpoints.
+x-mock: &mock
+  build: ..
+  command: ["humboldt-mock", "--time-scale", "0.2"]
+services:
+  lon-1: {<<: *mock, command: ["humboldt-mock", "--name", "lon-1", "--site", "london",   "--port", "9001", "--time-scale", "0.2"]}
+  lon-2: {<<: *mock, command: ["humboldt-mock", "--name", "lon-2", "--site", "london",   "--port", "9002", "--time-scale", "0.2"]}
+  va-1:  {<<: *mock, command: ["humboldt-mock", "--name", "va-1",  "--site", "virginia", "--port", "9003", "--time-scale", "0.2"]}
+  va-2:  {<<: *mock, command: ["humboldt-mock", "--name", "va-2",  "--site", "virginia", "--port", "9004", "--time-scale", "0.2"]}
+  gateway:
+    build: ..
+    command: ["humboldt-gateway", "--config", "/app/config/compose.yaml", "--port", "8000", "--time-scale", "0.2"]
+    volumes: ["../config:/app/config:ro"]
+    ports: ["8000:8000"]
+    depends_on: [lon-1, lon-2, va-1, va-2]
