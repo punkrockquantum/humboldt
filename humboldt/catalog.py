@@ -76,7 +76,7 @@ def estimate(gpu: str, model: str, gpu_count: int | None = None) -> dict:
     slots = 16 if cache_tokens > 200_000 else 8
     prefill_total = 0.4 * n * g["tflops"] * 1e12 / (2 * m["params_b"] * 1e9)
     decode = 0.4 * n * g["bw_tbs"] * 1e12 / (m["weights_gb"] * 1e9)
-    return {"slots": slots, "prefill_tps": round(prefill_total / (slots / 4), -1),
+    return {"slots": slots, "prefill_tps": round(prefill_total, -1),
             "decode_tps": round(min(decode, 150.0), 1), "cache_tokens": cache_tokens, "gpu_count": n,
             "note": "Estimated from GPU and model. Edit if you have measured numbers."}
 

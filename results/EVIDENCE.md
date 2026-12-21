@@ -85,3 +85,18 @@ One Python gateway process on a shared 2-core machine: median 0.5 ms and p99 1.8
 4. **The router sees engine metrics instantly** in simulation; real metrics are scraped every half second or so.
 5. **The first Copilot window includes the start of the hour**, when traffic is still building, so it is lighter than the second.
 6. **The gateway is a single process.** Running several needs shared routing state, which is not built.
+
+## Live gateway check (21 December 2026)
+
+The same Copilot trace sent as real HTTP requests through the running gateway to four simulated H100 servers (two in London, two in Virginia) that run the calibrated GPU model. One 10-minute window at 20% of peak-hour sessions, about 1,040 requests per policy, no errors. This tests the gateway software, not real GPUs. Raw figures: `live_copilot.json`.
+
+| Policy | Median | p95 | p99 | Context reused |
+|---|---|---|---|---|
+| Nearest site, take turns | 0.11 s | 1.94 s | 4.58 s | 69% |
+| Nearest site, least loaded | 0.10 s | 1.56 s | 3.93 s | 73% |
+| llm-d | 0.09 s | 0.84 s | 2.52 s | 84% |
+| Humboldt | 0.09 s | 0.88 s | 3.06 s | 84% |
+
+Humboldt is well ahead of typical routing and level with or slightly behind llm-d at this light, balanced load. It is a single run, so small differences should not be read as real. In a 50/50 split both sides share the same GPUs, which narrows the measured gap: after about 1,400 requests per side Humboldt's p95 was 12% lower, with a 95% range of -36% to +37%, so the verdict was "undecided".
+
+This check found and fixed three faults: the gateway did not track queued prompt work, which the simulator had assumed; the safety switch could trip on a handful of conversations; and the pilot verdict treated calls within a conversation as independent. The policy file has changed since the frozen evaluation. Three of its scenarios were re-run for Humboldt and matched the published figures exactly.

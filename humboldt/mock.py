@@ -2,7 +2,7 @@
 
     python -m humboldt.mock --name lon-1 --site london --port 9001
 
-It uses the timing model of the simulator (slots, prefill of uncached tokens,
+It uses the calibrated GPU model of the simulator (batching, prefill of uncached tokens,
 decode at a fixed rate, LRU prefix cache) and emulates network distance from
 the caller using X-Client-Region. It exposes vLLM-style Prometheus metrics, so
 the gateway scrapes it exactly as it would scrape a real vLLM server.
@@ -22,17 +22,63 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 
 from .prefix import LRUBlockCache, approx_tokens, chain_hashes, messages_to_text
+from .engine import EngineParams, GPUEngine
 from .sim import default_cluster
 from .workloads import segment_text
 
 
-def create_app(name="mock", site="london", slots=16, prefill_tps=4000.0, decode_tps=50.0,
-               cache_tokens=400_000, block_tokens=64, time_scale=1.0, rtt_ms=None) -> FastAPI:
+class _Job:
+    def __init__(self, output_tokens):
+        loop = asyncio.get_running_loop()
+        self.output_tokens, self.start_at = output_tokens, 0.0
+        self.first, self.done = loop.create_future(), loop.create_future()
+
+
+class _LiveEngine:
+    """Runs the calibrated GPU model against the wall clock (scaled)."""
+    def __init__(self, params: EngineParams, time_scale: float, on_change):
+        self.e, self.ts, self.on_change = GPUEngine(params), time_scale, on_change
+        self.t0, self.timer = None, None
+
+    def now(self) -> float:
+        t = asyncio.get_running_loop().time()
+        self.t0 = t if self.t0 is None else self.t0
+        return (t - self.t0) / self.ts
+
+    def tick(self) -> None:
+        for kind, job, _ in self.e.advance(self.now()):
+            fut = job.first if kind == "first_token" else job.done
+            if not fut.done():
+                fut.set_result(None)
+        self.on_change()
+        if self.timer:
+            self.timer.cancel()
+        nxt = self.e.next_event()
+        self.timer = None if nxt is None else asyncio.get_running_loop().call_later(
+            max(0.0, (nxt - self.now()) * self.ts), self.tick)
+
+    def submit(self, job, prefill, ctx, new_kv) -> None:
+        self.tick()
+        self.e.submit(self.now(), job, prefill, job.output_tokens, ctx, new_kv)
+        self.tick()
+
+    def progress(self, job) -> float:
+        self.tick()
+        for r in self.e.running:
+            if r.job is job:
+                return 1 - r.out_left / max(1, job.output_tokens)
+        return 1.0
+
+
+def create_app(name="mock", site="london", params: EngineParams | None = None, block_tokens=64,
+               time_scale=1.0, rtt_ms=None) -> FastAPI:
     app = FastAPI(title=f"mock-{name}")
-    cache = LRUBlockCache(cache_tokens // block_tokens)
-    sem = asyncio.Semaphore(slots)
+    params = params or EngineParams.h100_llama8b_calibrated()
+    cache = LRUBlockCache(params.kv_tokens // block_tokens)
     rtt = rtt_ms if rtt_ms is not None else default_cluster().rtt_ms
-    m = {"running": 0, "waiting": 0, "prompt": 0, "cached": 0, "requests": 0}
+    m = {"prompt": 0, "cached": 0, "requests": 0}
+    # running requests take memory first; the prefix cache gets what is left
+    eng = _LiveEngine(params, time_scale, lambda: cache.resize(max(1, int(eng.e.free_kv()) // block_tokens)))
 
     def net_s(region: str | None) -> float:
         if not region or region == site:
@@ -50,10 +96,10 @@ def create_app(name="mock", site="london", slots=16, prefill_tps=4000.0, decode_
     @app.get("/metrics")
     async def metrics():
         hit = m["cached"] / m["prompt"] if m["prompt"] else 0.0
-        usage = len(cache) / cache.capacity
+        usage = min(1.0, eng.e.active_kv() / params.kv_tokens)
         return PlainTextResponse(
-            f'vllm:num_requests_running{{model_name="mock-model"}} {m["running"]}\n'
-            f'vllm:num_requests_waiting{{model_name="mock-model"}} {m["waiting"]}\n'
+            f'vllm:num_requests_running{{model_name="mock-model"}} {len(eng.e.running)}\n'
+            f'vllm:num_requests_waiting{{model_name="mock-model"}} {len(eng.e.waiting)}\n'
             f'vllm:gpu_cache_usage_perc{{model_name="mock-model"}} {usage:.4f}\n'
             f'vllm:prefix_cache_hit_rate{{model_name="mock-model"}} {hit:.4f}\n'
             f'vllm:request_success_total{{model_name="mock-model"}} {m["requests"]}\n')
@@ -77,28 +123,28 @@ def create_app(name="mock", site="london", slots=16, prefill_tps=4000.0, decode_
         reply = segment_text(rid, out_tokens)
 
         async def run():
-            """Yields (event, payload): ('first', None) after prefill, then ('tok', text)."""
+            """Yields ('first', cached tokens) when the prompt is processed, then ('tok', text)."""
             await asyncio.sleep(one_way)                     # request travels to the GPU
-            m["waiting"] += 1
-            await sem.acquire()
-            m["waiting"] -= 1
-            m["running"] += 1
-            try:
-                cached = min(ptoks, cache.match(hashes) * block_tokens)
-                cache.touch(hashes)
-                m["prompt"] += ptoks
-                m["cached"] += cached
-                await asyncio.sleep(max(1, ptoks - cached) / prefill_tps * time_scale)
-                yield "first", cached
-                step = 4
-                for i in range(0, len(reply), step * 4):
-                    await asyncio.sleep(step / decode_tps * time_scale)
-                    yield "tok", reply[i:i + step * 4]
-                cache.touch(chain_hashes(text + f"<|assistant|>{reply}", block_tokens))
-                m["requests"] += 1
-            finally:
-                m["running"] -= 1
-                sem.release()
+            cached = min(ptoks, cache.match(hashes) * block_tokens)
+            m["prompt"] += ptoks
+            m["cached"] += cached
+            job = _Job(out_tokens)
+            eng.submit(job, max(1, ptoks - cached), ptoks, max(0, ptoks - cached))
+            await job.first
+            cache.touch(hashes)
+            yield "first", cached
+            sent = 4 * 4
+            yield "tok", reply[:sent]
+            while not job.done.done():
+                await asyncio.wait([job.done], timeout=0.1)
+                upto = len(reply) if job.done.done() else int(len(reply) * eng.progress(job))
+                if upto > sent:
+                    yield "tok", reply[sent:upto]
+                    sent = upto
+            if sent < len(reply):
+                yield "tok", reply[sent:]
+            cache.touch(chain_hashes(text + f"<|assistant|>{reply}", block_tokens))
+            m["requests"] += 1
 
         def usage(cached):
             return {"prompt_tokens": ptoks, "completion_tokens": out_tokens,
@@ -148,14 +194,9 @@ def main(argv=None):
     ap.add_argument("--name", default="mock")
     ap.add_argument("--site", default="london")
     ap.add_argument("--port", type=int, default=9001)
-    ap.add_argument("--slots", type=int, default=16)
-    ap.add_argument("--prefill-tps", type=float, default=4000.0)
-    ap.add_argument("--decode-tps", type=float, default=50.0)
-    ap.add_argument("--cache-tokens", type=int, default=400_000)
     ap.add_argument("--time-scale", type=float, default=1.0, help="<1 runs faster than real time")
     a = ap.parse_args(argv)
-    app = create_app(a.name, a.site, a.slots, a.prefill_tps, a.decode_tps, a.cache_tokens,
-                     time_scale=a.time_scale)
+    app = create_app(a.name, a.site, time_scale=a.time_scale)
     uvicorn.run(app, host="0.0.0.0", port=a.port, log_level="warning")
 
 

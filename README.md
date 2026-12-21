@@ -40,7 +40,10 @@ python -m bench.real_eval            # -> results/real_eval.json
 ./deploy/local_demo.sh               # -> results/live_results.json
 python -m humboldt.report            # report now includes the live section
 
-# 3. Tests
+# 3. Live console demo: simulated H100s, a running pilot split and continuous traffic
+./deploy/console_demo.sh             # then open http://localhost:8000/ui with the setup code it prints
+
+# 4. Tests
 pytest -q
 ```
 

@@ -45,7 +45,7 @@ Set per caller region in the console (Routing, "Where callers' data may go") or 
 
 - **Shadow mode:** Humboldt decides in parallel and records what it would have done. No traffic is changed.
 - **Canary:** a small share of conversations, split by session.
-- **Safety switch:** once both sides have enough requests, everything goes back to your current setup automatically if Humboldt's p95 time to first token is worse than allowed, or its error rate is above the limit. **Stop now** does the same by hand.
+- **Safety switch:** once both sides have enough requests, everything goes back to your current setup automatically if Humboldt's error rate is above the limit, or its p95 time to first token is worse than allowed with 90% confidence (this needs at least 20 conversations per side). **Stop now** does the same by hand.
 - **Failover:** a request that fails on one server is retried on another allowed server.
 
 ## Not yet in place

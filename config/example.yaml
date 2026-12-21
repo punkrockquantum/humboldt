@@ -23,10 +23,10 @@ rtt_ms:
   virginia:  {london: 75, virginia: 2,  frankfurt: 90}
 
 backends:
-  - {name: lon-1, url: "http://127.0.0.1:9001", site: london,   provider: vllm, gpu: H100-80G, model: meta-llama/Llama-3.1-8B-Instruct, slots: 16, prefill_tps: 4000, cache_tokens: 400000}
-  - {name: lon-2, url: "http://127.0.0.1:9002", site: london,   provider: vllm, gpu: H100-80G, model: meta-llama/Llama-3.1-8B-Instruct, slots: 16, prefill_tps: 4000, cache_tokens: 400000}
-  - {name: va-1,  url: "http://127.0.0.1:9003", site: virginia, provider: vllm, gpu: H100-80G, model: meta-llama/Llama-3.1-8B-Instruct, slots: 16, prefill_tps: 4000, cache_tokens: 400000}
-  - {name: va-2,  url: "http://127.0.0.1:9004", site: virginia, provider: vllm, gpu: H100-80G, model: meta-llama/Llama-3.1-8B-Instruct, slots: 16, prefill_tps: 4000, cache_tokens: 400000}
+  - {name: lon-1, url: "http://127.0.0.1:9001", site: london,   provider: vllm, gpu: H100-80G, model: meta-llama/Llama-3.1-8B-Instruct, slots: 256, prefill_tps: 71000, cache_tokens: 900000}
+  - {name: lon-2, url: "http://127.0.0.1:9002", site: london,   provider: vllm, gpu: H100-80G, model: meta-llama/Llama-3.1-8B-Instruct, slots: 256, prefill_tps: 71000, cache_tokens: 900000}
+  - {name: va-1,  url: "http://127.0.0.1:9003", site: virginia, provider: vllm, gpu: H100-80G, model: meta-llama/Llama-3.1-8B-Instruct, slots: 256, prefill_tps: 71000, cache_tokens: 900000}
+  - {name: va-2,  url: "http://127.0.0.1:9004", site: virginia, provider: vllm, gpu: H100-80G, model: meta-llama/Llama-3.1-8B-Instruct, slots: 256, prefill_tps: 71000, cache_tokens: 900000}
   # Spillover capacity at a partner provider, used only when own GPUs would miss the SLO:
   # - {name: partner-fra, url: "https://api.partner.example/v1/..", site: frankfurt, tier: partner,
   #    api_key_env: PARTNER_API_KEY, model: "meta-llama/Llama-3.1-8B-Instruct"}

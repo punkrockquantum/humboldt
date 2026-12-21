@@ -12,15 +12,17 @@ class ArmStats:
         self.ttft = deque(maxlen=maxlen)
         self.e2e = deque(maxlen=maxlen)
         self.overhead_ms = deque(maxlen=maxlen)
+        self.sessions = deque(maxlen=maxlen)   # conversation of each ttft sample, for clustered bootstraps
         self.prompt_tokens = 0
         self.cached_tokens = 0
         self.cached_reported = 0
         self.errors = 0
         self.requests = 0
 
-    def add(self, ttft_s, e2e_s, overhead_ms, prompt_tokens, cached_tokens):
+    def add(self, ttft_s, e2e_s, overhead_ms, prompt_tokens, cached_tokens, session=None):
         self.requests += 1
         self.ttft.append(ttft_s)
+        self.sessions.append(session)
         self.e2e.append(e2e_s)
         self.overhead_ms.append(overhead_ms)
         self.prompt_tokens += prompt_tokens
@@ -57,3 +59,33 @@ def bootstrap_diff(a: list, b: list, p: float = 95, n: int = 400, seed: int = 0,
         sims.append((pct(rb, p) - pct(ra, p)) / pct(ra, p))
     sims.sort()
     return {"relative_change": point, "ci95_low": sims[int(0.025 * n)], "ci95_high": sims[int(0.975 * n)]}
+
+
+def by_session(values, sessions) -> list:
+    """Group samples by conversation. Samples without a session count as their own group."""
+    groups: dict = {}
+    for i, (v, s) in enumerate(zip(values, sessions)):
+        groups.setdefault(s if s is not None else ("_", i), []).append(v)
+    return list(groups.values())
+
+
+def cluster_bootstrap_diff(a_groups: list, b_groups: list, p: float = 95, n: int = 400,
+                           seed: int = 0, level: float = 0.95) -> dict:
+    """CI for the relative change in the p-th percentile of b against a, resampling whole
+    conversations. Calls within one agent conversation are strongly correlated, so resampling
+    single requests would make the range far too narrow."""
+    rng = random.Random(seed)
+    flat = lambda gs: [v for g in gs for v in g]
+    base = pct(flat(a_groups), p)
+    point = (pct(flat(b_groups), p) - base) / base
+    sims = []
+    for _ in range(n):
+        ra = flat([rng.choice(a_groups) for _ in a_groups])
+        rb = flat([rng.choice(b_groups) for _ in b_groups])
+        pa = pct(ra, p)
+        if pa > 0:
+            sims.append((pct(rb, p) - pa) / pa)
+    sims.sort()
+    lo = (1 - level) / 2
+    return {"relative_change": point, "ci_low": sims[int(lo * len(sims))],
+            "ci_high": sims[min(len(sims) - 1, int((1 - lo) * len(sims)))], "level": level}

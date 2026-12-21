@@ -190,3 +190,44 @@ def test_pilot_verdict():
     assert v["status"] == "met" and v["ci95"][1] < 0
     same = _arm([rng.uniform(0.2, 2.0) for _ in range(3000)])
     assert RO.pilot_verdict(cfg, {"humboldt": same, "geo_round_robin": control})["status"] == "not met"
+
+
+def _conv_arm(convs):
+    """An arm built from conversations: a list of lists of TTFTs, one list per conversation."""
+    from humboldt.stats import ArmStats
+    a = ArmStats()
+    for i, c in enumerate(convs):
+        for v in c:
+            a.add(v, v, 0.5, 100, 0, f"c{i}")
+    return a
+
+
+def test_safety_switch_ignores_a_few_unlucky_conversations_but_trips_on_a_real_regression():
+    from humboldt.config import GatewayConfig
+    from humboldt import rollout as RO
+    import random
+    rng = random.Random(3)
+    cfg = GatewayConfig(backends=[], rollout={"mode": "split", "control_policy": "geo_round_robin"})
+    conv = lambda scale: [rng.uniform(0.1, 0.6) * scale for _ in range(32)]   # agent conversations, ~32 calls
+    # 7 conversations a side, one long cold conversation on Humboldt's side: too little evidence to act on
+    few_h = _conv_arm([conv(1) for _ in range(6)] + [[6.0] * 32])
+    few_c = _conv_arm([conv(1) for _ in range(7)])
+    assert RO.check_guardrail(cfg, {"humboldt": few_h, "geo_round_robin": few_c}) is None
+    # 40 conversations a side, Humboldt consistently three times slower: trips
+    slow = _conv_arm([conv(3) for _ in range(40)])
+    ok = _conv_arm([conv(1) for _ in range(40)])
+    reason = RO.check_guardrail(cfg, {"humboldt": slow, "geo_round_robin": ok})
+    assert reason and "90% range" in reason
+
+
+def test_pilot_range_accounts_for_conversations():
+    """Correlated calls within conversations must widen the range compared with treating each call as independent."""
+    from humboldt.stats import by_session, cluster_bootstrap_diff, bootstrap_diff
+    import random
+    rng = random.Random(5)
+    mk = lambda: [[rng.lognormvariate(0, 0.8)] * 30 for _ in range(40)]   # each conversation has its own speed
+    a, b = mk(), mk()
+    flat = lambda g: [v for x in g for v in x]
+    naive = bootstrap_diff(flat(a), flat(b), p=95, n=300)
+    clus = cluster_bootstrap_diff(a, b, p=95, n=300)
+    assert (clus["ci_high"] - clus["ci_low"]) > 1.5 * (naive["ci95_high"] - naive["ci95_low"])

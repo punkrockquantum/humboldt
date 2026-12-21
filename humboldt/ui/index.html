@@ -1086,7 +1086,7 @@ function renderPilotStatus() {
   const v = pv && pv.verdict;
   const col = {met: "var(--current)", "not met": "var(--fault)"}[v && v.status] || "var(--buoy)";
   let html = "";
-  if (ro.mode === "stopped" && ro.stopped) html += `<p class="demo-note" style="border-color:var(--fault)">Stopped: ${esc(ro.stopped.reason)}. Everything is going the current way until you resume.</p>`;
+  if (ro.mode === "stopped" && ro.stopped) html += `<p class="demo-note" style="border-color:var(--fault)">Stopped: ${esc(ro.stopped.reason)}. Everything is going the current way. To resume, check the mode below and save the rollout.</p>`;
   if (v) {
     html += `<div class="figures" style="margin-top:0"><div><b style="color:${col};text-shadow:none">${esc(cap(v.status || "no plan"))}</b><span>${esc(v.detail || "")}</span></div>` +
       (v.change != null ? `<div><b>${v.change < 0 ? "−" : "+"}${fmt(Math.abs(v.change) * 100)}%</b><span>${esc((v.metric || "").replace("ttft_", "").toUpperCase())} time to first token against the current setup (95% range ${fmt(v.ci95[0] * 100)}% to ${fmt(v.ci95[1] * 100)}%)</span></div>
@@ -1104,7 +1104,7 @@ function renderPilotForms() {
   const g = ro.guardrail || {};
   $("#rollout-form").innerHTML = `
   <div class="panel"><div class="lbl"><b>Mode</b><span>Each conversation stays on one side throughout.</span></div><div>
-    ${MODES.map(([id, name, d]) => `<label class="check"><input type="radio" name="mode" value="${id}" ${ro.mode === id ? "checked" : ""}><div><b>${name}</b><span>${d}</span></div></label>`).join("")}
+    ${MODES.map(([id, name, d]) => `<label class="check"><input type="radio" name="mode" value="${id}" ${(ro.mode === "stopped" ? ro.previous_mode : ro.mode) === id ? "checked" : ""}><div><b>${name}</b><span>${d}</span></div></label>`).join("")}
     <div class="row" style="margin-top:8px">
       <div><label class="f" for="ro-canary">Canary share, %</label><input id="ro-canary" type="number" min="1" max="50" value="${ro.canary_pct}"></div>
       <div><label class="f" for="ro-split">Split share, %</label><input id="ro-split" type="number" min="1" max="100" value="${ro.split_pct}"></div>

@@ -22,10 +22,11 @@ import time
 from collections import deque
 
 from .sim import pct
-from .stats import bootstrap_diff
+from .stats import bootstrap_diff, by_session, cluster_bootstrap_diff
 
 DEFAULTS = {"mode": "full", "canary_pct": 5, "split_pct": 50, "control_policy": "geo_round_robin",
-            "guardrail": {"max_p95_regression_pct": 20, "max_error_rate_pct": 2, "min_requests": 200}}
+            "guardrail": {"max_p95_regression_pct": 20, "max_error_rate_pct": 2, "min_requests": 200,
+                          "min_conversations": 20}}
 METRICS = {"ttft_p50": 50, "ttft_p95": 95, "ttft_p99": 99}
 
 
@@ -77,8 +78,27 @@ class Shadow:
                 "note": "Estimates from Humboldt's own model of each server, not measurements. Canary measures the real effect."}
 
 
+def _groups(arm, cap_samples: int = 6000, seed: int = 1) -> list:
+    """The arm's samples grouped by conversation, thinned to whole conversations if very large."""
+    import random
+    groups = by_session(list(arm.ttft), list(arm.sessions))
+    if sum(map(len, groups)) > cap_samples:
+        rng = random.Random(seed)
+        rng.shuffle(groups)
+        out, n = [], 0
+        for g in groups:
+            if n >= cap_samples:
+                break
+            out.append(g); n += len(g)
+        groups = out
+    return groups
+
+
 def check_guardrail(cfg, arms: dict) -> str | None:
-    """Reason to stop, or None. Only in canary or split mode, and only with enough requests."""
+    """Reason to stop, or None. Only in canary or split mode, and only with enough evidence.
+
+    Latency trips only when Humboldt is worse than the limit with 90% confidence, resampling
+    whole conversations; a handful of unlucky long conversations on one side cannot trip it."""
     r = settings(cfg)
     if r["mode"] not in ("canary", "split"):
         return None
@@ -89,9 +109,15 @@ def check_guardrail(cfg, arms: dict) -> str | None:
     err = 100 * t.errors / max(1, t.requests + t.errors)
     if err > g["max_error_rate_pct"]:
         return f"Humboldt's error rate reached {err:.1f}%, above the {g['max_error_rate_pct']}% limit"
-    tp, cp = pct(list(t.ttft), 95), pct(list(c.ttft), 95)
-    if cp > 0 and (tp / cp - 1) * 100 > g["max_p95_regression_pct"]:
-        return f"Humboldt's p95 time to first token was {(tp / cp - 1) * 100:.0f}% worse than the current setup's, above the {g['max_p95_regression_pct']}% limit"
+    tg, cg = _groups(t), _groups(c)
+    if min(len(tg), len(cg)) < int(g.get("min_conversations", 20)):
+        return None
+    d = cluster_bootstrap_diff(cg, tg, p=95, n=200, level=0.90)
+    limit = g["max_p95_regression_pct"] / 100
+    if d["ci_low"] > limit:
+        return (f"Humboldt's p95 time to first token was {d['relative_change'] * 100:.0f}% worse than the current "
+                f"setup's (90% range {d['ci_low'] * 100:.0f}% to {d['ci_high'] * 100:.0f}% worse), above the "
+                f"{g['max_p95_regression_pct']:g}% limit")
     return None
 
 
@@ -115,16 +141,17 @@ def pilot_verdict(cfg, arms: dict) -> dict:
     if not t or not c or min(t.requests, c.requests) < need:
         have = min(t.requests if t else 0, c.requests if c else 0)
         return {"status": "collecting", "detail": f"{have:,} of {need:,} requests per side so far."}
-    import random
-    rng = random.Random(1)
-    ca, ta = list(c.ttft), list(t.ttft)
-    ca = rng.sample(ca, min(len(ca), 4000))   # keep the bootstrap quick on long pilots
-    ta = rng.sample(ta, min(len(ta), 4000))
-    d = bootstrap_diff(ca, ta, p=p, n=400, min_n=min(need, 4000))
+    cg, tg = _groups(c, 8000), _groups(t, 8000)
+    need_conv = int(plan.get("min_conversations", 30))
+    if min(len(cg), len(tg)) < need_conv:
+        return {"status": "collecting", "detail": f"{min(len(cg), len(tg)):,} of {need_conv:,} conversations per side so far."}
+    d = cluster_bootstrap_diff(cg, tg, p=p, n=400, level=0.95)
+    d["ci95_low"], d["ci95_high"] = d["ci_low"], d["ci_high"]
     target = -abs(float(plan.get("target_improvement_pct", 20))) / 100
     out = {"metric": plan["metric"], "target_change": target, "change": d["relative_change"],
            "ci95": [d["ci95_low"], d["ci95_high"]], "control_value_s": pct(list(c.ttft), p),
-           "humboldt_value_s": pct(list(t.ttft), p), "requests_per_side": min(t.requests, c.requests)}
+           "humboldt_value_s": pct(list(t.ttft), p), "requests_per_side": min(t.requests, c.requests),
+           "conversations_per_side": min(len(cg), len(tg)), "method": "bootstrap over whole conversations"}
     if d["relative_change"] <= target and d["ci95_high"] < 0:
         out.update(status="met", detail="Improvement at or beyond the target, and the whole 95% range is an improvement.")
     elif d["ci95_low"] > target:

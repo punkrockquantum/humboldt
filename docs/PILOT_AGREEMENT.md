@@ -23,15 +23,15 @@ A short schedule to attach to a pilot order form. It fixes, before the pilot sta
 | Canary | ___% (e.g. 5%) | 1 week with the safety switch not tripped |
 | Measurement | ___% (e.g. 50%), the rest is the control group | Until the minimum requests or the end date |
 
-**Safety switch:** all traffic returns to the current setup automatically if Humboldt's p95 time to first token is more than ___% (e.g. 20%) worse than the control's, or its error rate exceeds ___% (e.g. 2%), once each side has ___ requests. Either party may also press Stop at any time.
+**Safety switch:** all traffic returns to the current setup automatically if Humboldt's p95 time to first token is more than ___% (e.g. 20%) worse than the control's with 90% confidence (at least 20 conversations per side), or its error rate exceeds ___% (e.g. 2%), once each side has ___ requests. Either party may also press Stop at any time.
 
 ## 4. Success criteria
 
 - **Measure:** ___ (p99 / p95 / median) time to first token, measured at the gateway for every request.
 - **Control group:** the customer's current routing (___), running at the same time on the same servers, split by session.
 - **Target:** at least ___% (e.g. 20%) better than the control group.
-- **Minimum evidence:** ___ requests per side (e.g. 5,000).
-- **Decision rule:** the target is met if the measured improvement reaches the target and the whole 95% confidence range (400 bootstrap resamples) is an improvement. It is not met if the 95% range excludes the target. Otherwise collection continues until the end date, and the result at the end date stands.
+- **Minimum evidence:** ___ requests per side (e.g. 5,000), from at least 30 conversations per side.
+- **Decision rule:** the target is met if the measured improvement reaches the target and the whole 95% confidence range (400 bootstrap resamples of whole conversations, because calls within one conversation are not independent) is an improvement. It is not met if the 95% range excludes the target. Otherwise collection continues until the end date, and the result at the end date stands.
 - **Evidence:** the pilot report produced by the gateway, with the raw timing data available to the customer.
 
 ## 5. Conversion

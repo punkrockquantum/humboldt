@@ -39,6 +39,12 @@ class EngineParams:
         return cls()
 
     @classmethod
+    def h100_llama8b_calibrated(cls) -> "EngineParams":
+        """Fitted to NVIDIA's published H100 FP8 throughput; same values as results/calibration.json."""
+        return cls(base_ms=2.4, per_seq_ms=0.004, kv_ms_per_1k=0.016, prefill_ms_per_token=0.014,
+                   chunk_tokens=2048, max_seqs=256, kv_tokens=900_000)
+
+    @classmethod
     def h100_llama8b_fp8(cls) -> "EngineParams":
         # FP8 weights and KV halve memory traffic; FP8 tensor cores roughly double prefill.
         return cls(base_ms=3.6, per_seq_ms=0.010, kv_ms_per_1k=0.020, prefill_ms_per_token=0.0165,

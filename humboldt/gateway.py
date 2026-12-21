@@ -95,8 +95,11 @@ class Router:
 
     # ---- live changes from the console -------------------------------------
     def _state_for(self, b) -> BackendState:
-        return BackendState(b.name, b.site, b.slots, b.prefill_tps, b.decode_tps,
-                            self.cfg.block_tokens, b.tier, b.cost_per_hour)
+        st = BackendState(b.name, b.site, b.slots, b.prefill_tps, b.decode_tps,
+                          self.cfg.block_tokens, b.tier, b.cost_per_hour)
+        if b.gpu != "api":
+            st.pending_prefill = 0.0      # tracked by the router: prompt tokens sent and not yet processed
+        return st
 
     def upsert_backend(self, b) -> None:
         cap = int(b.cache_tokens * self.cfg.index_capacity_factor) // self.cfg.block_tokens
@@ -104,6 +107,8 @@ class Router:
         st = self._state_for(b)
         if old:
             st.inflight, st.avg_service_s, st.healthy = old.inflight, old.avg_service_s, old.healthy
+            if st.pending_prefill is not None:
+                st.pending_prefill = old.pending_prefill or 0.0
             self.states[self.states.index(old)] = st
             self.cfg.backends = [b if x.name == b.name else x for x in self.cfg.backends]
         else:
@@ -141,6 +146,8 @@ class Router:
         self.decisions.clear()
         for s in self.states:
             s.inflight = 0
+            if s.pending_prefill is not None:
+                s.pending_prefill = 0.0
 
 
 def _session_key(headers, hashes, text) -> str:
@@ -299,6 +306,8 @@ def create_app(cfg: GatewayConfig, auth: AuthStore | None = None) -> FastAPI:
                 out_body.setdefault("stream_options", {"include_usage": True})
             headers = {**_auth(b, cfg), "x-client-region": region, "content-type": "application/json"}
             st.inflight += 1
+            backlog = max(1, ptoks - router.view.index.match(d.backend, hashes) * cfg.block_tokens)
+            _add_backlog(st, backlog)
             router.record(d.backend, hashes, chunks)
             overhead_ms = (time.perf_counter() - t_in) * 1000
             try:
@@ -310,6 +319,7 @@ def create_app(cfg: GatewayConfig, auth: AuthStore | None = None) -> FastAPI:
                     raise httpx.HTTPStatusError("upstream 5xx", request=upstream, response=resp)
             except httpx.HTTPError as e:
                 st.inflight -= 1
+                _add_backlog(st, -backlog)
                 st.healthy = False
                 last_err = e
                 router.stats(arm).errors += 1
@@ -320,8 +330,8 @@ def create_app(cfg: GatewayConfig, auth: AuthStore | None = None) -> FastAPI:
                                      "est_ttft_s": d.est_ttft_s, "est_cached_tokens": d.est_cached_tokens,
                                      "scores": d.scores})
             resp_headers = {"x-humboldt-backend": d.backend, "x-humboldt-policy": arm}
-            ctx = dict(t_in=t_in, st=st, arm=arm, hashes=hashes, text=text, ptoks=ptoks,
-                       overhead_ms=overhead_ms, backend=d.backend)
+            ctx = dict(t_in=t_in, st=st, arm=arm, skey=skey, hashes=hashes, text=text, ptoks=ptoks,
+                       overhead_ms=overhead_ms, backend=d.backend, backlog=backlog)
             if stream:
                 return StreamingResponse(_relay_stream(router, resp, ctx), status_code=resp.status_code,
                                          media_type="text/event-stream", headers=resp_headers)
@@ -812,10 +822,17 @@ def _auth(b, cfg) -> dict:
     return {"authorization": f"Bearer {key}"} if key else {}
 
 
+def _add_backlog(st: BackendState, tokens: float) -> None:
+    if st.pending_prefill is not None:
+        st.pending_prefill = max(0.0, st.pending_prefill + tokens)
+
+
 def _finish(router: Router, ctx: dict, ttft: float, e2e: float, content: str, usage):
     st = ctx["st"]
+    _add_backlog(st, -ctx.pop("backlog", 0))
+    ttft, e2e = ttft / router.cfg.time_scale, e2e / router.cfg.time_scale   # demos run faster than real time
     st.inflight = max(0, st.inflight - 1)
-    st.observe_service(max(0.0, e2e) / router.cfg.time_scale)
+    st.observe_service(max(0.0, e2e))
     if content:
         reply_hashes = chain_hashes(ctx["text"] + f"<|assistant|>{content}", router.cfg.block_tokens)
         router.record(ctx["backend"], reply_hashes)
@@ -823,10 +840,12 @@ def _finish(router: Router, ctx: dict, ttft: float, e2e: float, content: str, us
     if isinstance(usage, dict):
         details = usage.get("prompt_tokens_details") or {}
         cached = details.get("cached_tokens")
-    router.stats(ctx["arm"]).add(ttft, e2e, ctx["overhead_ms"], ctx["ptoks"], cached)
+    router.stats(ctx["arm"]).add(ttft, e2e, ctx["overhead_ms"], ctx["ptoks"], cached, ctx.get("skey"))
     if router.cfg.rollout:
         from .rollout import check_guardrail, trip
-        reason = check_guardrail(router.cfg, router.arms)
+        # the check resamples conversations, so run it every 25 requests rather than on each one
+        n = sum(a.requests for a in router.arms.values())
+        reason = check_guardrail(router.cfg, router.arms) if n % 25 == 0 else None
         if reason:
             trip(router.cfg, reason)
             save_config(router.cfg)
@@ -841,6 +860,7 @@ async def _relay_stream(router: Router, resp: httpx.Response, ctx: dict):
         async for chunk in resp.aiter_raw():
             if ttft is None:
                 ttft = time.perf_counter() - ctx["t_in"]
+                _add_backlog(ctx["st"], -ctx.pop("backlog", 0))    # its prompt is processed
             yield chunk
             buf += chunk
             while b"\n" in buf:

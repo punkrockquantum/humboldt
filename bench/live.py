@@ -25,10 +25,12 @@ from humboldt.sim import pct
 from humboldt.workloads import generate, segment_text
 
 
-async def run_session(client, gw, sess, policy, ts, out, model):
+async def run_session(client, gw, sess, policy, ts, out, model, stop_at=None):
     await asyncio.sleep(sess.start_s * ts)
     messages = []
     for turn in sess.turns:
+        if stop_at and time.perf_counter() >= stop_at:
+            return
         if turn.keep_tokens is not None:          # trace says the context was rewritten: cut it back
             left, kept = turn.keep_tokens * 4, []
             for m in messages:
@@ -76,10 +78,12 @@ async def run_session(client, gw, sess, policy, ts, out, model):
                     "ttft_s": (ttft or e2e) / ts, "e2e_s": e2e / ts,
                     "prompt_tokens": (usage or {}).get("prompt_tokens", 0), "cached_tokens": cached or 0})
         messages.append({"role": "assistant", "content": "".join(parts)})
+        if stop_at and time.perf_counter() + turn.think_s * ts >= stop_at:
+            return                                # the next call would come after the cut-off
         await asyncio.sleep(turn.think_s * ts)
 
 
-async def run_policy(gw, sessions, policy, ts, model):
+async def run_policy(gw, sessions, policy, ts, model, stop_s=None):
     admin = {"x-humboldt-admin": os.environ["HUMBOLDT_ADMIN_TOKEN"]} if os.environ.get("HUMBOLDT_ADMIN_TOKEN") else {}
     async with httpx.AsyncClient(timeout=600, limits=httpx.Limits(max_connections=2000), headers=admin) as c:
         if policy == "gateway":
@@ -92,7 +96,8 @@ async def run_policy(gw, sessions, policy, ts, model):
             except httpx.HTTPError:
                 pass   # real backends have no reset endpoint; caches stay warm
         out: list = []
-        await asyncio.gather(*(run_session(c, gw, s, policy, ts, out, model) for s in sessions))
+        stop_at = time.perf_counter() + stop_s * ts if stop_s else None
+        await asyncio.gather(*(run_session(c, gw, s, policy, ts, out, model, stop_at) for s in sessions))
         gw_stats = (await c.get(gw + "/humboldt/stats")).json()
     ok = [r for r in out if not r.get("error")]
     ttft = [r["ttft_s"] for r in ok]
@@ -119,6 +124,8 @@ def main(argv=None):
     ap.add_argument("--window", type=int, default=0, help="with --trace: which 15-minute window (0, 1, ...)")
     ap.add_argument("--rate", type=float, default=1.0)
     ap.add_argument("--duration", type=float, default=120)
+    ap.add_argument("--stop-after", type=float, default=None,
+                    help="send no new calls after this many seconds (long agent sessions otherwise run on)")
     ap.add_argument("--time-scale", type=float, default=1.0)
     ap.add_argument("--policies", default="round_robin,least_loaded,geo_round_robin,humboldt",
                     help='comma list; "gateway" sends no policy header, so the gateway\'s own routing and A/B split apply')
@@ -134,7 +141,7 @@ def main(argv=None):
     results = {}
     for p in a.policies.split(","):
         t = time.time()
-        results[p] = asyncio.run(run_policy(a.gateway, sessions, p, a.time_scale, a.model))
+        results[p] = asyncio.run(run_policy(a.gateway, sessions, p, a.time_scale, a.model, a.stop_after))
         print(f"[live] {p:16} p50 {results[p]['ttft_p50_s']:.2f}s  p95 {results[p]['ttft_p95_s']:.2f}s  "
               f"hit {results[p]['cache_hit_rate']:.2f}  overhead p50 {results[p]['router_overhead_p50_ms']}ms "
               f"({time.time() - t:.0f}s)")

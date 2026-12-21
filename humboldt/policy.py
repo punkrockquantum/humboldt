@@ -210,7 +210,9 @@ class Humboldt(Policy):
             if b.reported_waiting:
                 queue_s += b.reported_waiting * b.avg_service_s / b.slots
         else:
-            waiting = b.reported_waiting if b.reported_waiting is not None else max(0, b.inflight - b.slots + 1)
+            # the router's own in-flight count is current; a scraped queue length can be seconds old,
+            # so take whichever is larger rather than trusting a stale "empty" reading
+            waiting = max(b.reported_waiting or 0, b.inflight - b.slots + 1, 0)
             queue_s = waiting * b.avg_service_s / b.slots
         tiers = view.tiers
         if tiers is not None and b.name in tiers.gpu:
