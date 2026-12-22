@@ -12,6 +12,8 @@ from humboldt import gateway
 from humboldt.auth import AuthStore, auth_path
 from humboldt.config import load_config
 
+from humboldt.server.router import auth_headers
+
 ROOT = Path(__file__).resolve().parent.parent
 C = {"x-humboldt-console": "1"}
 
@@ -104,7 +106,7 @@ def test_api_keys_stay_out_of_yaml_and_are_masked(env):
     # reload from disk: connector and key both survive a restart
     cfg2 = load_config(cfg_path)
     b = next(b for b in cfg2.backends if b.name == "spill-1")
-    assert gateway._auth(b, cfg2) == {"authorization": "Bearer tk-secret-987654"}
+    assert auth_headers(b, cfg2) == {"authorization": "Bearer tk-secret-987654"}
 
 
 def test_connector_add_edit_remove(env):
@@ -131,12 +133,16 @@ def test_estimate_and_catalog(env):
     assert e["gpu_count"] == 4 and e["cache_tokens"] > 100_000
 
 
-def test_built_console_is_current():
+def build_module():
     import importlib.util
     spec = importlib.util.spec_from_file_location("build_ui", ROOT / "scripts/build_ui.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    assert (ROOT / "humboldt/ui/index.html").read_text() == mod.build(), "run python scripts/build_ui.py"
+    return mod
+
+
+def test_built_console_is_current():
+    assert (ROOT / "humboldt/ui/index.html").read_text() == build_module().build(), "run python scripts/build_ui.py"
 
 
 def test_memory_tier_settings_round_trip(env):
@@ -181,3 +187,35 @@ def test_rollout_pilot_trust_endpoints(env):
     t = client.get("/humboldt/trust").json()
     assert t["prompt_content_stored"] is False and t["api_keys"]["in_config_file"] is False
     assert load_config(cfg_path).pilot["customer"] == "Example Cloud"
+
+
+def test_bad_input_gets_a_clear_400_and_changes_nothing(env):
+    client, auth, _ = env
+    setup(client, auth)
+    before = client.get("/humboldt/routing").json(), client.get("/humboldt/rollout").json()
+    for method, path, body in (("PUT", "routing", {"ttft_slo_s": "fast"}), ("PUT", "routing", {"rtt_ms": [{"region": "x"}]}),
+                               ("PUT", "routing", {"data_residency": ["london"]}), ("PUT", "rollout", {"split_pct": None}),
+                               ("PUT", "rollout", {"guardrail": {"min_requests": "lots"}}), ("PUT", "pilot", {"metric": "vibes"}),
+                               ("PUT", "connectors/a-1", {"url": "http://x", "site": "london", "slots": "many"}),
+                               ("PUT", "connectors/a-1", {"url": "http://x", "site": "london", "tier": "gold"}),
+                               ("POST", "credentials", {"name": ""}), ("POST", "examples/run", {"case": "../../etc"})):
+        r = client.request(method, f"/humboldt/{path}", json=body, headers=C)
+        assert r.status_code in (400, 404) and r.json()["detail"], (path, body, r.status_code)
+    r = client.put("/humboldt/routing", content=b"{oops", headers=C)
+    assert r.status_code == 400
+    assert (client.get("/humboldt/routing").json(), client.get("/humboldt/rollout").json()) == before
+
+
+def test_every_console_endpoint_needs_sign_in(env):
+    client, auth, _ = env
+    open_paths = {"/", "/ui", "/healthz", "/humboldt/auth/status", "/humboldt/auth/setup", "/humboldt/auth/login", "/humboldt/auth/logout"}
+    checked = 0
+    for route in client.app.routes:
+        path = getattr(route, "path", "")
+        if path in open_paths or path.startswith("/v1/") or not getattr(route, "methods", None):
+            continue
+        for m in route.methods - {"HEAD"}:
+            r = client.request(m, path.replace("{name}", "x").replace("{cid}", "x"), json={}, headers=C)
+            assert r.status_code == 401, (m, path, r.status_code)
+            checked += 1
+    assert checked >= 20

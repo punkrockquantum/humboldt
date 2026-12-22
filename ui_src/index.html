@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Humboldt console</title>
+<style>
+__STYLES__
+</style>
+</head>
+<body>
+<nav class="rail" aria-label="Sections">
+  <div class="mark"><b>Humboldt</b>
+    <svg width="96" height="10" viewBox="0 0 96 10" aria-hidden="true"><path d="M1 6 C 13 1, 22 9, 34 5 S 58 1, 70 5 S 88 9, 95 4" fill="none" stroke="var(--current)" stroke-width="2" stroke-linecap="round"/></svg>
+  </div>
+  <div class="nav">
+    <button data-view="examples" aria-current="page">Examples</button>
+    <button data-view="fleet">Fleet</button>
+    <button data-view="connectors">Connectors</button>
+    <button data-view="routing">Routing</button>
+    <button data-view="decisions">Decisions</button>
+    <button data-view="pilot">Pilot</button>
+    <button data-view="market">Market</button>
+    <!--live--><button data-view="settings">Settings</button><!--/live-->
+    <button data-view="start" id="nav-start">Run it yourself</button>
+  </div>
+  <div class="source" id="source"><div class="who" id="who" hidden style="padding:0 0 10px"></div><i></i><span>Connecting…</span></div>
+</nav>
+
+<main id="main">
+  <div class="banner" id="banner" hidden></div>
+
+  <!-- Examples -->
+  <section id="view-examples">
+    <div class="head"><div><h1>What would Humboldt do for you?</h1>
+      <p class="lede">Pick a situation. Each was run with real published traffic on simulated H100s, sending exactly the same requests through typical routing (nearest site, least-loaded GPU), llm-d with its default settings, and Humboldt.</p></div></div>
+    <div class="ex-start" id="ex-start" role="group" aria-label="Situations to start with"></div>
+    <div class="ex-controls" id="ex-controls"></div>
+    <div id="ex-body" aria-live="polite"></div>
+    <h2>Where it helps and where it doesn't</h2>
+    <div id="ex-score"></div>
+    <p class="bench-note">These are simulations, not measurements on real GPUs. The GPU model matches NVIDIA's published H100 throughput for an 8B model within 9% on average. Caller locations are assigned by stated shares, because the traces do not record them. Humboldt's settings are the same in every example, and were tuned on a part of the Copilot trace not used here. A tuned llm-d would likely close some of the gap.</p>
+  </section>
+
+  <!-- Run it yourself -->
+  <section id="view-start" hidden>
+    <div class="head"><div><h1>Run it yourself</h1><p class="lede">Three steps, each useful on its own. You need Python 3.10 or later. No GPUs are needed for the first.</p></div></div>
+    <ol class="steps">
+      <li><h3>See it live on your machine</h3><p>Starts four simulated GPU servers, the real gateway and this console, and sends real Copilot agent traffic through them.</p><pre>pip install git+https://github.com/punkrockquantum/humboldt
+humboldt demo</pre></li>
+      <li><h3>Check your own servers</h3><p>Works with vLLM, SGLang or any OpenAI-compatible endpoint. Sends each server one short question twice, tells you what is missing, and writes the config.</p><pre>humboldt check http://10.0.0.11:8000=london http://10.1.0.11:8000=virginia \
+  --gpu H100-80G --write fleet.yaml</pre></li>
+      <li><h3>Watch your own traffic first</h3><p>The config starts in shadow mode: requests are routed by a standard nearest-site, least-loaded rule while Humboldt records what it would have done. Move to a canary or a measured split from the Pilot page when you are ready.</p><pre>humboldt serve --config fleet.yaml</pre><p>Then point your OpenAI client's base URL at the gateway, ending in <code>/v1</code>.</p></li>
+    </ol>
+    <p class="muted">Source, evidence and the security write-up: <a href="https://github.com/punkrockquantum/humboldt" target="_blank" rel="noopener">github.com/punkrockquantum/humboldt</a>. Apache 2.0.</p>
+  </section>
+
+  <!-- Fleet -->
+  <section id="view-fleet" hidden>
+    <section class="versus" id="versus" aria-labelledby="versus-title">
+      <div class="versus-head">
+        <div><h2 id="versus-title">Real agent traffic on 8 GPUs, routed two ways</h2>
+        <p>Every call in an agent session resends the whole conversation. If it lands on a GPU that already holds that context, the GPU answers almost at once. If it doesn't, the GPU has to rebuild the context first, which uses GPU time and makes the caller wait. This replays real sessions from the busiest hour of GitHub Copilot's published agent trace. Both sides get exactly the same traffic.</p>
+        <div class="legend-row"><span><i class="dot c"></i>Reused context</span><span><i class="dot m"></i>Rebuilt from scratch</span><span><i class="tile-key"></i>GPU tile: brighter is busier, magenta share is prompt being rebuilt</span><span id="vs-clock"></span></div></div>
+        <button class="btn quiet" id="hide-vs" type="button">Hide</button>
+      </div>
+      <div class="versus-grid">
+        <figure class="vs old"><figcaption><b>Typical routing</b><span>Nearest site, then the least-loaded GPU, with prefix caching on every GPU: a common set-up.</span></figcaption>
+          <canvas id="vs-old" role="img" aria-label="Replay: typical routing spreads each agent session across GPUs, so more of each prompt is rebuilt and requests queue"></canvas>
+          <div class="tally" id="t-old"></div></figure>
+        <figure class="vs new"><figcaption><b>Humboldt</b><span>Back to the GPU that holds the conversation, unless another is clearly faster.</span></figcaption>
+          <canvas id="vs-new" role="img" aria-label="Replay: Humboldt returns each conversation to the GPU holding its context, so little is rebuilt and nothing queues"></canvas>
+          <div class="tally" id="t-new"></div></figure>
+      </div>
+      <div class="bench" id="bench"></div>
+      <p class="bench-note" id="bench-note"></p>
+    </section>
+    <div class="head">
+      <div><h1>Fleet<span class="demo-pill" data-demo hidden>Recorded</span></h1><p class="lede">Where requests are going right now. Line weight shows each server's share of recent traffic from each caller region.</p></div>
+      <a href="#" class="showvs" id="show-vs" hidden>Show the routing comparison</a>
+    </div>
+    <p class="demo-note" data-demo hidden>No gateway is connected, so this plays back a recording of the real gateway: Copilot agent traffic on four simulated H100 servers, split half and half between Humboldt and typical routing.</p>
+    <div class="map" id="map"></div>
+    <div class="figures" id="figures"></div>
+    <div class="pilot" id="pilot" hidden></div>
+    <h2>Servers<span class="demo-pill" data-demo hidden>Recorded</span></h2>
+    <table id="servers"></table>
+  </section>
+
+  <!-- Connectors -->
+  <section id="view-connectors" hidden>
+    <div class="head">
+      <div><h1>Connectors<span class="demo-pill" data-demo hidden>Recorded</span></h1><p class="lede">Each connector is one inference endpoint the router can send requests to: your own GPU servers, or a provider's API for spillover.</p></div>
+      <button class="btn primary" id="add-connector">Add connector</button>
+    </div>
+    <table id="connectors"></table>
+  </section>
+
+  <!-- Routing -->
+  <section id="view-routing" hidden>
+    <div class="head"><div><h1>Routing</h1><p class="lede">How the router chooses a server for each request. Changes apply to new requests as soon as you save.</p></div></div>
+    <form id="routing-form" novalidate></form>
+  </section>
+
+  <!-- Pilot -->
+  <section id="view-pilot" hidden>
+    <div class="head"><div><h1>Pilot<span class="demo-pill" data-demo hidden>Recorded</span></h1><p class="lede">Agree what success means before the pilot starts. The gateway measures it against the customer's current setup, running side by side, and gives a verdict.</p></div>
+      <a class="btn" id="pilot-report" href="/humboldt/pilot/report" target="_blank" rel="noopener">Open pilot report</a></div>
+    <div id="pilot-verdict"></div>
+    <h2>Rollout</h2>
+    <p class="muted" style="max-width:70ch;margin:0">Start in shadow mode: Humboldt watches live traffic and records what it would have done, changing nothing. Then route a small canary share, then the agreed split for the measurement. The safety switch hands everything back to the current setup if Humboldt does worse.</p>
+    <form id="rollout-form" novalidate></form>
+    <h2>Success criteria</h2>
+    <form id="pilot-form" novalidate></form>
+  </section>
+
+  <!-- Market -->
+  <section id="view-market" hidden>
+    <div class="head"><div><h1>Market<span class="demo-pill" data-demo hidden>Recorded</span></h1><p class="lede">Live public data: how fast API providers are answering right now, what GPUs cost by cloud and region, and how clean each UK grid region's power is. Provider speeds feed straight into routing for API connectors.</p></div></div>
+    <div id="market-body"></div>
+    <h2>Sources</h2>
+    <form id="feeds-form" novalidate></form>
+  </section>
+
+  <!--live-->
+  <!-- Settings -->
+  <section id="view-settings" hidden>
+    <div class="head"><div><h1>Settings</h1><p class="lede">API keys for providers and endpoints, and your account.</p></div></div>
+    <h2>API keys</h2>
+    <p class="muted" style="max-width:64ch;margin:0">Keys are stored on the gateway in a file only it can read, never in the config file. After saving, only the last four characters are shown.</p>
+    <table id="keys" style="margin-top:14px"></table>
+    <form class="keyform" id="key-form" novalidate autocomplete="off">
+      <div><label class="f" for="k-name">Name</label><input id="k-name" type="text" placeholder="Together production"></div>
+      <div><label class="f" for="k-provider">Provider</label><select id="k-provider"></select></div>
+      <div><label class="f" for="k-key">Key</label><input id="k-key" type="password" spellcheck="false" autocomplete="new-password"></div>
+      <button class="btn primary" type="submit">Save key</button>
+    </form>
+    <p class="error" id="k-error" role="alert"></p>
+    <h2>Trust and data</h2>
+    <p class="muted" style="max-width:70ch;margin:0">What this gateway stores, where data goes, and how it is protected, read live from the running gateway. The full write-up is in docs/TRUST.md.</p>
+    <div id="trust"></div>
+    <h2>Account</h2>
+    <p class="muted" id="acct-line" style="margin:0"></p>
+    <form class="pwform" id="pw-form" novalidate>
+      <label class="f" for="pw-cur">Current password</label><input id="pw-cur" type="password" autocomplete="current-password">
+      <label class="f" for="pw-new">New password</label><input id="pw-new" type="password" autocomplete="new-password">
+      <div class="hint">At least 10 characters. Other sessions are signed out when you change it.</div>
+      <div style="display:flex;gap:10px;margin-top:16px"><button class="btn" type="submit">Change password</button></div>
+      <p class="error" id="pw-error" role="alert"></p>
+    </form>
+  </section>
+
+  <!--/live-->
+  <!-- Decisions -->
+  <section id="view-decisions" hidden>
+    <div class="head"><div><h1>Decisions<span class="demo-pill" data-demo hidden>Recorded</span></h1><p class="lede">The most recent routing decisions and the reason for each. Prompt content is never stored.</p></div></div>
+    <table id="decisions"></table>
+  </section>
+</main>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" hidden>
+  <header><h2 id="drawer-title">Add connector</h2></header>
+  <form class="body" id="connector-form" novalidate autocomplete="off">
+    <div class="step"><span class="n">1</span><h3>Endpoint</h3><div class="c">
+      <label class="f" for="c-provider">Provider</label>
+      <select id="c-provider"></select>
+      <label class="f" for="c-url">Address</label>
+      <input id="c-url" type="url" placeholder="https://…" spellcheck="false">
+      <div class="hint" id="c-url-hint"></div>
+      <label class="f" for="c-cred">API key</label>
+      <select id="c-cred"></select>
+      <div class="hint">Keys are kept in <a href="#" data-go="settings">Settings</a>. Add one there, then choose it here.</div>
+      <div class="test"><button type="button" class="btn" id="c-test">Test connection</button><span class="result" id="c-test-result" role="status"></span></div>
+    </div></div>
+
+    <div class="step"><span class="n">2</span><h3>Hardware and model</h3><div class="c">
+      <div class="row">
+        <div><label class="f" for="c-gpu">GPU</label><select id="c-gpu"></select></div>
+        <div><label class="f" for="c-count">GPUs per server</label><input id="c-count" type="number" min="1" max="64"></div>
+      </div>
+      <label class="f" for="c-model">Model</label>
+      <select id="c-model"></select>
+      <div class="hint" id="c-model-hint">Test the connection to list the models this endpoint actually serves.</div>
+      <details class="figs"><summary>Routing figures</summary>
+        <div class="hint" id="c-est-note"></div>
+        <div class="row4">
+          <div><label class="f" for="c-slots">Parallel requests</label><input id="c-slots" type="number" min="1"></div>
+          <div><label class="f" for="c-prefill">Prompt tokens/s</label><input id="c-prefill" type="number" min="1"></div>
+          <div><label class="f" for="c-decode">Output tokens/s</label><input id="c-decode" type="number" min="1"></div>
+          <div><label class="f" for="c-cache">Cache tokens</label><input id="c-cache" type="number" min="1000" step="1000"></div>
+        </div>
+        <div class="row">
+          <div><label class="f" for="c-cpucache">CPU memory cache, tokens</label><input id="c-cpucache" type="number" min="0" step="100000" placeholder="0">
+            <div class="hint">If the server keeps context in CPU memory too, for example with LMCache.</div></div>
+          <div><label class="check" style="margin-top:30px;border:0"><input type="checkbox" id="c-blend"><div><b>Reuses document chunks</b><span>Cached chunks are reused wherever they appear in a prompt, for example with CacheBlend.</span></div></label></div>
+        </div>
+      </details>
+    </div></div>
+
+    <div class="step"><span class="n">3</span><h3>Placement</h3><div class="c">
+      <div class="row">
+        <div><label class="f" for="c-name">Name</label><input id="c-name" type="text" spellcheck="false" placeholder="lon-3"></div>
+        <div><label class="f" for="c-site">Site</label><select id="c-site"></select></div>
+      </div>
+      <div id="c-newsite-wrap" hidden><label class="f" for="c-newsite">New site name</label><input id="c-newsite" type="text" placeholder="amsterdam"></div>
+      <label class="f">Role</label>
+      <label class="check"><input type="radio" name="c-tier" value="own" checked><div><b>Our capacity</b><span>Takes normal traffic.</span></div></label>
+      <label class="check"><input type="radio" name="c-tier" value="partner"><div><b>Spillover</b><span>Used only when our capacity would miss the latency target.</span></div></label>
+      <label class="f" for="c-cost">Cost per GPU-hour, optional</label>
+      <input id="c-cost" type="number" min="0" step="0.01" placeholder="2.50">
+    </div></div>
+    <p class="error" id="c-error" role="alert"></p>
+  </form>
+  <footer>
+    <button type="button" class="btn danger" id="c-remove" hidden>Remove</button>
+    <span class="confirm" id="c-confirm" hidden>Requests stop going here at once. <button type="button" class="btn danger" id="c-remove-yes">Remove connector</button> <button type="button" class="btn quiet" id="c-remove-no">Keep</button></span>
+    <span class="spacer"></span>
+    <button type="button" class="btn quiet" id="c-cancel">Cancel</button>
+    <button type="button" class="btn primary" id="c-save">Add connector</button>
+  </footer>
+</aside>
+<div class="toast" id="toast" role="status"></div>
+
+<!--live-->
+<div class="gate" id="gate" hidden>
+  <div class="art" aria-hidden="true"><svg id="gate-art" preserveAspectRatio="none"></svg><b>Humboldt</b><p>Routing for AI inference: every request to the server that will answer it soonest.</p></div>
+  <form id="gate-form" novalidate>
+    <h1 id="gate-title">Sign in</h1>
+    <p class="lede" id="gate-lede"></p>
+    <div id="gate-code-wrap" hidden><label class="f" for="g-code">Setup code</label><input id="g-code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="1234-5678"><div class="hint">Printed in the gateway's log when it started.</div></div>
+    <label class="f" for="g-user">Username</label><input id="g-user" type="text" autocomplete="username" spellcheck="false" autocapitalize="off">
+    <label class="f" for="g-pass">Password</label><input id="g-pass" type="password" autocomplete="current-password">
+    <div id="g-pass2-wrap" hidden><label class="f" for="g-pass2">Repeat password</label><input id="g-pass2" type="password" autocomplete="new-password"><div class="hint">At least 10 characters.</div></div>
+    <button class="btn primary" type="submit" id="gate-submit">Sign in</button>
+    <p class="error" id="gate-error" role="alert"></p>
+  </form>
+</div>
+<!--/live-->
+
+<script>
+__SCRIPT__
+</script>
+</body>
+</html>

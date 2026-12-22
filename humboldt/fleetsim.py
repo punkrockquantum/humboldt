@@ -1,6 +1,6 @@
 """Fleet simulator on the calibrated GPU engine model (humboldt.engine).
 
-Differences from the first simulator (humboldt.sim), made to stand up to review:
+What it models:
   * GPUs are modelled step by step as vLLM serves: continuous batching, chunked
     prefill, decode slowing as batches and contexts grow, KV memory shared between
     running requests and the prefix cache. Calibrated to NVIDIA's published H100
@@ -20,7 +20,7 @@ from .engine import EngineParams, GPUEngine
 from .kvtiers import BLEND_RECOMPUTE, TieredCache, TierSpec
 from .policy import BackendState, ClusterView, RouteRequest, make_policy
 from .prefix import PrefixIndex
-from .sim import pct
+from .stats import pct
 from .workloads import BlockStream, Session, segment_chunks
 
 RTT_MS = {

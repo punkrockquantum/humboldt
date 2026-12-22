@@ -23,8 +23,11 @@ from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 
 from .prefix import LRUBlockCache, approx_tokens, chain_hashes, messages_to_text
 from .engine import EngineParams, GPUEngine
-from .sim import default_cluster
+from .fleetsim import RTT_MS
 from .workloads import segment_text
+
+
+MODEL = "meta-llama/Llama-3.1-8B-Instruct"        # what the calibrated GPU model represents
 
 
 class _Job:
@@ -45,8 +48,8 @@ class _LiveEngine:
         self.t0 = t if self.t0 is None else self.t0
         return (t - self.t0) / self.ts
 
-    def tick(self) -> None:
-        for kind, job, _ in self.e.advance(self.now()):
+    def tick(self, now: float | None = None) -> None:
+        for kind, job, _ in self.e.advance(self.now() if now is None else now):
             fut = job.first if kind == "first_token" else job.done
             if not fut.done():
                 fut.set_result(None)
@@ -58,8 +61,9 @@ class _LiveEngine:
             max(0.0, (nxt - self.now()) * self.ts), self.tick)
 
     def submit(self, job, prefill, ctx, new_kv) -> None:
-        self.tick()
-        self.e.submit(self.now(), job, prefill, job.output_tokens, ctx, new_kv)
+        now = self.now()              # one instant for both: anything finishing between two readings would be lost
+        self.tick(now)
+        self.e.submit(now, job, prefill, job.output_tokens, ctx, new_kv)
         self.tick()
 
     def progress(self, job) -> float:
@@ -75,7 +79,7 @@ def create_app(name="mock", site="london", params: EngineParams | None = None, b
     app = FastAPI(title=f"mock-{name}")
     params = params or EngineParams.h100_llama8b_calibrated()
     cache = LRUBlockCache(params.kv_tokens // block_tokens)
-    rtt = rtt_ms if rtt_ms is not None else default_cluster().rtt_ms
+    rtt = rtt_ms if rtt_ms is not None else RTT_MS
     m = {"prompt": 0, "cached": 0, "requests": 0}
     # running requests take memory first; the prefix cache gets what is left
     eng = _LiveEngine(params, time_scale, lambda: cache.resize(max(1, int(eng.e.free_kv()) // block_tokens)))
@@ -91,18 +95,18 @@ def create_app(name="mock", site="london", params: EngineParams | None = None, b
 
     @app.get("/v1/models")
     async def models():
-        return {"object": "list", "data": [{"id": "mock-model", "object": "model"}]}
+        return {"object": "list", "data": [{"id": MODEL, "object": "model"}]}
 
     @app.get("/metrics")
     async def metrics():
         hit = m["cached"] / m["prompt"] if m["prompt"] else 0.0
         usage = min(1.0, eng.e.active_kv() / params.kv_tokens)
         return PlainTextResponse(
-            f'vllm:num_requests_running{{model_name="mock-model"}} {len(eng.e.running)}\n'
-            f'vllm:num_requests_waiting{{model_name="mock-model"}} {len(eng.e.waiting)}\n'
-            f'vllm:gpu_cache_usage_perc{{model_name="mock-model"}} {usage:.4f}\n'
-            f'vllm:prefix_cache_hit_rate{{model_name="mock-model"}} {hit:.4f}\n'
-            f'vllm:request_success_total{{model_name="mock-model"}} {m["requests"]}\n')
+            f'vllm:num_requests_running{{model_name="{MODEL}"}} {len(eng.e.running)}\n'
+            f'vllm:num_requests_waiting{{model_name="{MODEL}"}} {len(eng.e.waiting)}\n'
+            f'vllm:gpu_cache_usage_perc{{model_name="{MODEL}"}} {usage:.4f}\n'
+            f'vllm:prefix_cache_hit_rate{{model_name="{MODEL}"}} {hit:.4f}\n'
+            f'vllm:request_success_total{{model_name="{MODEL}"}} {m["requests"]}\n')
 
     @app.post("/admin/reset")
     async def reset():
@@ -157,7 +161,7 @@ def create_app(name="mock", site="london", params: EngineParams | None = None, b
                     cached = val
             await asyncio.sleep(one_way)
             return JSONResponse({"id": rid, "object": "chat.completion", "created": int(time.time()),
-                                 "model": body.get("model", "mock-model"),
+                                 "model": body.get("model", MODEL),
                                  "choices": [{"index": 0, "finish_reason": "stop",
                                               "message": {"role": "assistant", "content": reply}}],
                                  "usage": usage(cached)},
@@ -175,7 +179,7 @@ def create_app(name="mock", site="london", params: EngineParams | None = None, b
                 if first:
                     delta["role"] = "assistant"
                     first = False
-                chunk = {"id": rid, "object": "chat.completion.chunk", "model": body.get("model", "mock-model"),
+                chunk = {"id": rid, "object": "chat.completion.chunk", "model": body.get("model", MODEL),
                          "choices": [{"index": 0, "delta": delta, "finish_reason": None}]}
                 yield f"data: {json.dumps(chunk)}\n\n"
             done = {"id": rid, "object": "chat.completion.chunk", "choices": [

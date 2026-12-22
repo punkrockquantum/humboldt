@@ -25,35 +25,47 @@ Capacity: 8 GPUs carry 40% (typical), 60% (llm-d) and 70% (Humboldt) of the Copi
 
 Whole conversations: on 916 Copilot sessions kept out of all tuning, total model time per conversation was 12% lower than llm-d (95% range 10% to 14%) and 15% lower than typical routing, with callers spread evenly.
 
+Across 195 examples (four fleet layouts, three demand patterns, five load levels, three kinds of traffic), on the slowest 1% of waits:
+
+| Humboldt against | Ahead | Level | Behind |
+|---|---|---|---|
+| Typical routing | 183 | 3 | 9 |
+| llm-d | 177 | 8 | 10 |
+
+It is behind mostly when a data-residency rule pins a surge of chat traffic to one overloaded site. Many of the largest wins are cases where the other routers overload one site while another stands idle; they are not typical savings.
+
 **In short:** much better than typical load balancing on agent traffic, including whole multi-turn conversations; slightly ahead of llm-d's defaults when demand is even, clearly ahead when it is heavy or lopsided across sites; it also helps traffic that shares little context, by spreading bursts of new prompts. These are simulations on real traces. Not yet measured on real GPUs: [`deploy/gpu_benchmark/`](deploy/gpu_benchmark/) runs the same traces on rented hardware and compares with the simulator.
 
-## Quick start
+## Try it
+
+**In a browser, now:** open `humboldt/ui/index.html` from this repository. It holds 195 worked examples you can explore, and a recorded session of the live gateway.
+
+**On your machine,** with Python 3.10 or later and no GPUs:
 
 ```bash
-pip install -e ".[dev]"            # add ,hf for the Hugging Face trace loaders
-
-# 1. Evidence on real traces (downloads ~2 GB once, keeps ~10 MB)
-python scripts/fetch_traces.py
-python scripts/fetch_traces.py --hf  # optional: FreeInference and LMCache agent traces from Hugging Face
-python scripts/calibrate_engine.py   # GPU model against NVIDIA's published numbers
-python -m bench.real_eval            # -> results/real_eval.json
-
-# 2. Live end-to-end demo: four mock GPU servers + gateway + replay through every policy
-./deploy/local_demo.sh               # -> results/live_results.json
-python -m humboldt.report            # report now includes the live section
-
-# 3. Live console demo: simulated H100s, a running pilot split and continuous traffic
-./deploy/console_demo.sh             # then open http://localhost:8000/ui with the setup code it prints
-
-# 4. Tests
-pytest -q
+pip install git+https://github.com/punkrockquantum/humboldt
+humboldt demo
 ```
+
+This starts four simulated H100 servers, the real gateway and console, and real GitHub Copilot agent traffic. It prints the address and a password. Ctrl-C stops everything and leaves nothing behind. With Docker: `docker build -t humboldt . && docker run --rm -p 8000:8000 humboldt`.
+
+**With your own servers** (vLLM, SGLang, TGI or any OpenAI-compatible endpoint):
+
+```bash
+humboldt check http://10.0.0.11:8000=london http://10.1.0.11:8000=virginia --gpu H100-80G --write fleet.yaml
+humboldt serve --config fleet.yaml
+```
+
+`check` sends each server one short question twice, says what is missing, and writes the config. It starts in shadow mode: requests go to the nearest site's least-loaded server while Humboldt records what it would have done. Move to a canary or a measured split on the Pilot page.
+
+**Check the claims:** `humboldt examples run agents.two-large.uneven.50` re-runs any example and compares it with the published figures. `python scripts/check_claims.py` checks every figure on this page and in the evidence against the result files.
 
 ## The console
 
 The gateway serves a web console at `/ui`:
 
-- **Fleet:** opens with a side-by-side replay of a busy hour on 32 GPUs, typical routing against Humboldt. Below it, a live map of where requests go, from caller regions to servers, with time to first token, cache reuse, router overhead and the pilot comparison.
+- **Examples:** 195 situations by traffic, fleet, demand and load, each simulated with typical routing, llm-d and Humboldt, including the ones where Humboldt does not win. Re-run any of them from the page.
+- **Fleet:** a side-by-side replay of two busy minutes of Copilot traffic on 8 GPUs, typical routing against Humboldt. Below it, a live map of where requests go, from caller regions to servers, with time to first token, cache reuse, router overhead and the pilot comparison.
 - **Connectors:** add an inference endpoint (your own vLLM or SGLang server, a Hyperstack or Shadeform machine, or a provider API such as Together, Fireworks or Groq). Test the connection to list the models it serves, then pick the GPU, model and site from dropdowns. Routing figures are estimated from the GPU and model, and you can edit them.
 - **Routing:** choose the policy, latency target, spread versus stickiness, default region, pilot split and network distances.
 - **Decisions:** the latest routing decisions and the reason for each.
@@ -73,7 +85,7 @@ Open `/ui`, enter the code, and choose a username and password (10 characters or
 
 Scripts can reach the admin endpoints with the `X-Humboldt-Admin` header, if `admin_token_env` names an environment variable holding a token.
 
-If you open `humboldt/ui/index.html` directly with no gateway behind it, the console runs on demo data.
+If you open `humboldt/ui/index.html` directly with no gateway behind it, the console plays back a session recorded from the real gateway.
 
 Client API keys on `/v1` are off by default. Set `inference_keys_env: HUMBOLDT_API_KEYS` in the config and put a comma-separated list of keys in that variable; clients then send `Authorization: Bearer <key>`. Otherwise keep the endpoint on a private network.
 
@@ -82,8 +94,10 @@ Client API keys on `/v1` are off by default. Set `inference_keys_env: HUMBOLDT_A
 Add connectors in the console, or edit `config/example.yaml` so each backend points at an OpenAI-compatible endpoint (vLLM, SGLang, TGI, or a provider API). Then:
 
 ```bash
-humboldt-gateway --config config/example.yaml --port 8000
+humboldt serve --config config/example.yaml --port 8000
 ```
+
+Routing figures you leave out (`slots`, `prefill_tps`, `cache_tokens`) are estimated from `gpu` and `model`.
 
 Point clients at `http://gateway:8000/v1`. Optional request headers:
 
@@ -96,9 +110,7 @@ Point clients at `http://gateway:8000/v1`. Optional request headers:
 
 When a workflow ends, `POST /v1/workflows/complete` with the same `X-Workflow-Id` and, if you know it, `{"success": true}`. Humboldt then reports completion times and, if servers have `cost_per_hour` set, fleet cost per successful workflow. It cannot judge success or see dependencies between calls itself, so it reports neither unless told.
 
-Client endpoints: `/v1/chat/completions` (streaming and non-streaming), `/v1/models`, `/healthz`. Signed-in endpoints: `/humboldt/stats`, `/humboldt/decisions`, `/humboldt/connectors`, `/humboldt/routing`, `/humboldt/credentials`, `/humboldt/rollout`, `/humboldt/pilot`, `/humboldt/pilot/report`, `/humboldt/market`, `/humboldt/feeds`, `/humboldt/trust`, `/humboldt/reset`.
-
-Docker: `docker compose -f deploy/docker-compose.yml up --build`.
+Client endpoints: `/v1/chat/completions` (streaming and non-streaming), `/v1/models`, `/healthz`. Signed-in endpoints: `/humboldt/stats`, `/humboldt/decisions`, `/humboldt/connectors`, `/humboldt/routing`, `/humboldt/credentials`, `/humboldt/rollout`, `/humboldt/pilot`, `/humboldt/pilot/report`, `/humboldt/market`, `/humboldt/feeds`, `/humboldt/trust`, `/humboldt/examples/run`, `/humboldt/reset`.
 
 ## Pilot mode: no improvement, no fee
 
@@ -129,33 +141,23 @@ The older `ab_test` setting still works when no `rollout` is set.
 ## Layout
 
 ```
-humboldt/prefix.py     block hashing and LRU prefix index
-humboldt/policy.py     routing policies (baselines and Humboldt), shared by sim and gateway
-humboldt/sim.py        discrete-event fleet simulator
-humboldt/workloads.py  chat, agent, RAG and control workloads
-humboldt/gateway.py    OpenAI-compatible router with failover, metrics scraping, A/B mode
-humboldt/mock.py       vLLM-style mock server with prefix cache and emulated network distance
-humboldt/report.py     HTML benchmark report
-humboldt/auth.py       console sign-in, sessions, password reset
-humboldt/catalog.py    GPUs, models, providers, and first estimates of routing figures
-humboldt/showcase.py   the console's opening replay (real Copilot traffic, calibrated GPUs)
-humboldt/engine.py     step-level GPU model, calibrated to NVIDIA's published H100 numbers
-humboldt/fleetsim.py   fleet simulator on that GPU model, with residency rules and memory tiers
-humboldt/traces.py     Copilot, Mooncake, Azure, FreeInference and LMCache traces converted to replayable traffic
-humboldt/rollout.py    shadow, canary, split and full rollout; safety switch; pilot verdict
-humboldt/pilot_report.py  printable pilot report
-humboldt/feeds.py      live public data: OpenRouter provider stats, Shadeform GPU prices, UK grid carbon
-humboldt/workflows.py  optional workflow IDs: completion time and cost per successful workflow
-humboldt/kvtiers.py    KV tiers beyond GPU memory (CPU, site store, chunk reuse) and their cost
-humboldt/ui/           the console (built from ui_src/ by scripts/build_ui.py)
-bench/run_sim.py       simulation benchmark: workloads, capacity sweep, spillover
-bench/live.py          replays a workload through a running gateway
-bench/pressure_test.py stronger baselines, seeds, sensitivity, capacity
-bench/tiers_test.py    Humboldt combined with engine-side KV tiers
-bench/real_eval.py     the evaluation on real traces (policy hash recorded)
-bench/holdout.py       whole-conversation test on Copilot sessions kept out of all tuning
-bench/load_test.py     gateway overhead under load
-deploy/gpu_benchmark/  run the same traces on rented GPUs and compare with the simulator
+humboldt/cli.py          the humboldt command: demo, check, serve, examples, mock
+humboldt/gateway.py      puts the gateway together
+humboldt/server/         one module per job:
+  inference.py             /v1: choose a server, forward, measure, fail over
+  router.py                live routing state, statistics, saved pilot measurements
+  accounts.py connectors.py routing.py pilot.py insight.py    the console's endpoints
+  background.py web.py     metrics scraping and live feeds; input checks and access control
+humboldt/policy.py       routing policies: Humboldt, llm-d's defaults and the simpler ones
+humboldt/rollout.py      shadow, canary, split and full; safety switch; pilot verdict
+humboldt/examples.py     the example library
+humboldt/fleetsim.py     fleet simulator, on engine.py (GPU model fitted to NVIDIA's published numbers)
+humboldt/traces.py data/ real traces, shipped with their licences
+humboldt/mock.py         a simulated vLLM server; demo.py and loadgen.py run the live demo
+ui_src/                  the console: index.html, styles.css and one script per view
+bench/                   the evaluation (real_eval), the unseen test (holdout), live and load tests
+scripts/check_claims.py  checks published figures against results/
+deploy/gpu_benchmark/    the same traces on rented GPUs, compared with the simulator
 ```
 
 See [`docs/OPEN_CORE.md`](docs/OPEN_CORE.md) for what is open and what is commercial.

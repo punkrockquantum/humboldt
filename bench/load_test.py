@@ -74,7 +74,7 @@ def main():
     for i in range(a.backends):
         port = free_port()
         procs.append(subprocess.Popen([sys.executable, "-m", "humboldt.mock", "--name", f"m{i}", "--port", str(port),
-                                       "--time-scale", "0.001", "--slots", "512"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+                                       "--time-scale", "0.001"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         backends.append({"name": f"m{i}", "url": f"http://127.0.0.1:{port}", "site": "london" if i % 2 == 0 else "virginia"})
     cfg_path = Path("results/.load_test_gateway.yaml")
     cfg_path.write_text(yaml.safe_dump({"policy": "humboldt", "scrape_interval_s": 1, "admin_token_env": "HUMBOLDT_LOAD_TOKEN",
@@ -84,12 +84,10 @@ def main():
                                   env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
     gw = f"http://127.0.0.1:{gport}"
     try:
-        for _ in range(100):
-            try:
-                httpx.get(gw + "/healthz", timeout=1)
-                break
-            except httpx.HTTPError:
-                time.sleep(0.2)
+        from humboldt.demo import wait_until_up
+        for b in backends:
+            wait_until_up(b["url"] + "/metrics", procs)
+        wait_until_up(gw + "/healthz", procs)
         results = []
         for rate in [float(x) for x in a.rates.split(",")]:
             httpx.post(gw + "/humboldt/reset", headers={"x-humboldt-admin": token})
@@ -103,6 +101,8 @@ def main():
                    "client_latency_p99_ms": round(lat[int(len(lat) * 0.99)] * 1000, 1) if lat else None}
             results.append(row)
             print(row, flush=True)
+        if results[0]["errors"] or not results[0]["client_latency_p50_ms"]:
+            raise SystemExit("Requests failed at the lowest rate, so nothing was written.")
         Path(a.out).write_text(json.dumps({"cpu_count": os.cpu_count(), "prompt_tokens": a.prompt_tokens,
                                            "backends": a.backends, "results": results}, indent=1))
     finally:

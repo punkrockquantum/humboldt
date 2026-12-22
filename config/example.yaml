@@ -1,6 +1,6 @@
 # Humboldt gateway configuration.
 # Point `url` at any OpenAI-compatible inference server: vLLM, SGLang, TGI,
-# or a provider API. This example uses the bundled mock backends (deploy/local_demo.sh).
+# or a provider API. This example uses the bundled mock backends (humboldt mock).
 
 policy: humboldt            # humboldt | geo_round_robin | least_loaded | round_robin
 ttft_slo_s: 2.0             # latency target used for spillover decisions

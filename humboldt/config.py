@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import asdict, dataclass, field
+from dataclasses import fields, asdict, dataclass, field
 from pathlib import Path
 
 import yaml
+
+from .catalog import estimate
 
 
 @dataclass
@@ -66,13 +68,44 @@ class GatewayConfig:
     pilot: dict = field(default_factory=dict)       # agreed success criteria and terms for a paid pilot
 
 
+class ConfigError(ValueError):
+    """Something in the config file the person can fix."""
+
+
 def load_config(path: str | Path) -> GatewayConfig:
-    raw = yaml.safe_load(Path(path).read_text())
-    backends = [BackendConfig(**b) for b in raw.pop("backends")]
+    path = Path(path)
+    if not path.exists():
+        raise ConfigError(f"There is no config file at {path}. Make one with: humboldt check <server address> --write {path}")
+    try:
+        raw = yaml.safe_load(path.read_text())
+    except yaml.YAMLError as e:
+        raise ConfigError(f"{path} is not valid YAML: {e}")
+    if not isinstance(raw, dict) or not isinstance(raw.get("backends"), list):
+        raise ConfigError(f"{path} needs a list called backends, with a name, url and site for each server.")
+    rows = raw.pop("backends")
+    known = {f.name for f in fields(BackendConfig)} - {"api_key"}
+    for i, b in enumerate(rows, 1):
+        missing = [k for k in ("name", "url", "site") if not isinstance(b, dict) or not b.get(k)]
+        if missing:
+            raise ConfigError(f"{path}: server {i} needs {', '.join(missing)}.")
+        if set(b) - known:
+            raise ConfigError(f"{path}: server {b['name']} has settings that don't exist: {', '.join(sorted(set(b) - known))}.")
+    if len({b["name"] for b in rows}) < len(rows):
+        raise ConfigError(f"{path}: two servers have the same name.")
+    extra = set(raw) - {f.name for f in fields(GatewayConfig)} - {"credentials", "config_path"}
+    if extra:
+        raise ConfigError(f"{path} has settings that don't exist: {', '.join(sorted(extra))}.")
+    backends = [BackendConfig(**b) for b in rows]
     rtt = {}
     for region, sites in (raw.pop("rtt_ms", {}) or {}).items():
         for site, ms in sites.items():
             rtt[(region, site)] = float(ms)
+    for given, b in zip(rows, backends):          # numbers left out are estimated from the GPU and model
+        if b.gpu != "api" and b.gpu and b.model:
+            est = estimate(b.gpu, b.model, b.gpu_count if "gpu_count" in given else None)
+            for k in ("slots", "prefill_tps", "decode_tps", "cache_tokens"):
+                if k not in given:
+                    setattr(b, k, est[k])
     ab = ABConfig(**(raw.pop("ab_test", {}) or {}))
     cfg = GatewayConfig(backends=backends, rtt_ms=rtt, ab_test=ab, config_path=str(path), **raw)
     secrets = _secrets_path(path)
@@ -103,7 +136,12 @@ def save_config(cfg: GatewayConfig) -> None:
     out = {k: v for k, v in asdict(cfg).items()
            if k not in ("backends", "rtt_ms", "ab_test", "config_path", "time_scale", "credentials") and v is not None}
     out.update({"ab_test": asdict(cfg.ab_test), "rtt_ms": rtt, "backends": backends})
-    Path(cfg.config_path).write_text(yaml.safe_dump(out, sort_keys=False))
+    p = Path(cfg.config_path)
+    tmp = p.with_name(f".{p.name}.tmp")
+    tmp.write_text(yaml.safe_dump(out, sort_keys=False))
+    if p.exists():
+        os.chmod(tmp, p.stat().st_mode & 0o777)
+    os.replace(tmp, p)                      # never leave a half-written config
     save_secrets(cfg)
 
 

@@ -191,3 +191,110 @@ def test_gateway_sees_a_long_prompt_queued_on_a_server_from_the_config():
     finally:
         for s in servers:
             s.should_exit = True
+
+
+# ---- a deliberately badly behaved server: what the gateway does when things go wrong
+
+def _bad_server(mode: dict):
+    from fastapi import FastAPI
+    from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
+    app = FastAPI()
+
+    @app.post("/v1/chat/completions")
+    async def chat():
+        m = mode["m"]
+        if m == "500":
+            return PlainTextResponse("boom", 500)
+        if m == "429":
+            return JSONResponse({"error": {"message": "slow down"}}, 429)
+        if m == "400":
+            return JSONResponse({"error": {"message": "context too long"}}, 400)
+        if m == "html":
+            return PlainTextResponse("<html>not json</html>")
+        if m == "empty-stream":
+            return StreamingResponse(iter(()), media_type="text/event-stream")
+
+        async def broken():
+            yield b'data: {"choices":[{"delta":{"content":"hel"}}]}\n\n'
+            raise RuntimeError("cut off")
+        return StreamingResponse(broken(), media_type="text/event-stream")
+    return app
+
+
+def test_bad_answers_never_leak_or_pollute_the_measurements():
+    mode, port, gw_port = {"m": "400"}, _port(), _port()
+    servers = [_serve(_bad_server(mode), port)]
+    cfg = GatewayConfig(backends=[BackendConfig("b0", f"http://127.0.0.1:{port}", "london")], scrape_interval_s=0)
+    app = gateway.create_app(cfg)
+    servers.append(_serve(app, gw_port))
+    url, router = f"http://127.0.0.1:{gw_port}/v1/chat/completions", app.state.router
+    body = {"model": "m", "messages": [{"role": "user", "content": "hello"}]}
+    st = router.states[0]
+
+    def send(m, **extra):
+        mode["m"], st.healthy = m, True
+        try:
+            return httpx.post(url, json={**body, **extra}, timeout=10)
+        except httpx.HTTPError:
+            return None
+    try:
+        r = send("400")
+        assert r.status_code == 400 and "context too long" in r.text          # the server's own message gets through
+        assert send("400", stream=True).status_code == 400
+        assert send("429").status_code == 429 and st.healthy                   # busy is not broken
+        assert send("html").text.startswith("<html>")
+        errors = router.stats("humboldt").errors
+        assert send("500").status_code == 502
+        assert not st.healthy
+        send("empty-stream", stream=True)
+        send("broken", stream=True)
+        assert router.stats("humboldt").errors == errors + 3
+        assert router.stats("humboldt").requests == 0                          # nothing above counts as a timing
+        assert st.inflight == 0 and st.pending_prefill == 0 and not st.unread
+        for bad in (b"{not json", b"[]", b'{"messages": "hi"}', b'{"messages": []}', b'{"messages": ["hi"]}'):
+            assert httpx.post(url, content=bad).status_code == 400
+    finally:
+        for s in servers:
+            s.should_exit = True
+
+
+def test_safety_switch_trips_when_humboldt_fails_everything():
+    port, gw_port = _port(), _port()
+    servers = [_serve(_bad_server({"m": "500"}), port)]
+    cfg = GatewayConfig(backends=[BackendConfig("b0", f"http://127.0.0.1:{port}", "london")], scrape_interval_s=0,
+                        rollout={"mode": "split", "split_pct": 100, "control_policy": "geo_round_robin"})
+    app = gateway.create_app(cfg)
+    servers.append(_serve(app, gw_port))
+    try:
+        for i in range(60):
+            app.state.router.states[0].healthy = True
+            httpx.post(f"http://127.0.0.1:{gw_port}/v1/chat/completions", json={"messages": [{"role": "user", "content": f"q{i}"}]})
+        assert cfg.rollout["mode"] == "stopped" and "error rate" in cfg.rollout["stopped"]["reason"]
+    finally:
+        for s in servers:
+            s.should_exit = True
+
+
+def test_pilot_measurements_survive_a_restart(tmp_path):
+    from humboldt.config import save_config, load_config
+    from humboldt.server.router import Router
+    path = tmp_path / "gw.yaml"
+    cfg = GatewayConfig(backends=[BackendConfig("b0", "http://127.0.0.1:1", "london")], config_path=str(path),
+                        rollout={"mode": "split"})
+    save_config(cfg)
+    r = Router(cfg)
+    r.stats("humboldt").add(0.4, 1.2, 0.5, 100, 50, "conversation-hash")
+    r.stats("humboldt").add(None, 2.0, 0.5, 100, None, "conversation-hash")       # not streamed: no first token
+    r.stats("humboldt").workflows.append((12.0, 4, True))
+    r.save_results()
+    f = tmp_path / ".gw.results.json"
+    assert f.stat().st_mode & 0o777 == 0o600
+    r2 = Router(load_config(path))
+    r2.load_results()
+    a = r2.stats("humboldt")
+    assert a.summary() == r.stats("humboldt").summary() and a.samples("ttft") == ([0.4], ["conversation-hash"])
+    assert a.workflows[0] == (12.0, 4, True)
+    r2.reset()
+    assert not f.exists()
+    f.write_text("{broken")
+    Router(load_config(path)).load_results()                                       # a damaged file must not stop the gateway

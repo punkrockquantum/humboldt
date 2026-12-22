@@ -1,13 +1,17 @@
 # Evidence: Humboldt on real traffic, calibrated GPUs and real baselines
 
-This replaces the earlier synthetic results (`PRESSURE_TEST.md`, `TIERS_TEST.md`, `report.html`), which used invented traffic and an uncalibrated GPU model. Everything here is reproducible:
+Everything here is reproducible from a fresh install. The traces ship with the package, so there is nothing to download:
 
 ```bash
-python scripts/fetch_traces.py         # downloads the public traces into data/
+python -m bench.real_eval              # the tables below: replays the real traces through every router
+python -m bench.holdout                # the unseen-conversations table
+python -m humboldt.examples build      # the 195 examples in the console
 python scripts/calibrate_engine.py     # fits the GPU model to NVIDIA's published numbers
-python -m bench.real_eval              # replays the real traces through every router
 python -m bench.load_test              # gateway overhead under load
+python scripts/check_claims.py         # checks every figure in this file and the README against the result files
 ```
+
+`bench.real_eval` skips runs already in `real_eval_raw.jsonl`; delete that file to start again.
 
 ## What each claim rests on
 
@@ -76,7 +80,7 @@ Share of the Copilot peak hour that 8 GPUs carry before the slowest 1% of respon
 | 2.5 s | 20% | 50% | **60%** |
 | 3.0 s | 40% | 60% | **70%** |
 
-At 70%, p99 is 8.7 s with typical routing, 4.9 s with llm-d and 2.7 s with Humboldt. At 80% it is 15.4 s, 14.5 s and 3.6 s.
+At 70%, p99 is 8.7 s with typical routing, 4.8 s with llm-d and 2.7 s with Humboldt. At 80% it is 15.4 s, 14.5 s and 3.6 s.
 
 **Money.** Fleets are sized for their busiest period, and the Azure week shows the busiest five minutes run 1.8 to 3.2 times the average. So capacity at the peak decides fleet size. For agent traffic like Copilot's, at a 3 s p99 target, Humboldt needs about 14% fewer GPUs than llm-d and about 43% fewer than typical routing. On 1,000 H100s at $2.50 an hour that is about $3.1M a year against llm-d. The load steps are 10% apart, so these are approximate, and they are simulated. These savings hold for traffic with a lot of shared context; the Mooncake traces were not capacity tested.
 
@@ -96,7 +100,22 @@ At $0.02 per GB between regions and about 4 bytes per token, cross-site routing 
 
 ### Gateway overhead
 
-One Python gateway process on a shared 2-core machine: median 0.5 ms and p99 1.8 ms added per request up to about 210 requests a second with 6,000-token prompts. Beyond that the machine saturated, because the load generator and eight mock servers shared the same two cores, so the gateway's own ceiling is not yet measured (`load_test.json`).
+One Python gateway process on a shared 2-core machine: median 0.5 ms and p99 1.9 ms added per request up to about 200 requests a second with 6,000-token prompts. Beyond that the machine saturated, because the load generator and eight mock servers shared the same two cores, so the gateway's own ceiling is not yet measured (`load_test.json`).
+
+## The example library
+
+195 situations, each run on two stretches of a trace with all three routers (1,170 simulations): traffic (agents, chat, tools), fleet (one site with 4 GPUs; two sites with 4 or 8; three sites with 8), callers (spread out, 70% in one region, the same with EU callers kept in EU sites) and five load levels, plus memory tiers on the larger two-site fleet. Humboldt's settings are the same throughout. "Level" means under 5% apart, or the two stretches disagreed on direction. Data: `humboldt/ui/examples.json`; every run: `examples_raw.jsonl`.
+
+| Humboldt against | Measure | Ahead | Level | Behind |
+|---|---|---|---|---|
+| Typical routing | p99 first token | 183 | 3 | 9 |
+| Typical routing | Total model time | 172 | 23 | 0 |
+| llm-d | p99 first token | 177 | 8 | 10 |
+| llm-d | Total model time | 167 | 28 | 0 |
+
+**Where it is behind.** Chat with 70% of callers in one region and EU callers kept in EU sites, on two-site fleets at 50% load or more: the only permitted EU site is overloaded, routing cannot fix that, and Humboldt's slowest 1% wait longer than under the other routers, although total model time is no worse. Also one site with 4 GPUs and agent traffic at 20% and 80% load, where llm-d's p99 is slightly better.
+
+**Reading the wins.** They include situations where the other routers overload one site while another has room. Those gaps are very large and mean "keeps up" against "does not"; the console says so on each one.
 
 ## What this shows
 
@@ -132,14 +151,14 @@ The Copilot trace sent as real HTTP requests through the running gateway to four
 
 | Load | Router | Runs | p95 | p99 |
 |---|---|---|---|---|
-| 20% | Nearest site, least loaded | 2 | 1.33 to 1.56 | 3.24 to 3.93 |
-| 20% | llm-d | 4 | 0.75 to 0.91 | 2.40 to 2.97 |
-| 20% | Humboldt | 1 | 0.61 | 2.08 |
-| 30% | Nearest site, least loaded | 1 | 2.15 | 4.32 |
-| 30% | llm-d | 4 | 1.23 to 1.39 | 3.78 to 4.33 |
-| 30% | Humboldt | 2 | 0.75 to 0.95 | 2.48 to 2.67 |
+| 20% | Nearest site, least loaded | 3 | 1.33 to 1.65 | 3.24 to 3.93 |
+| 20% | llm-d | 5 | 0.75 to 1.19 | 2.40 to 3.32 |
+| 20% | Humboldt | 2 | 0.55 to 0.61 | 2.00 to 2.08 |
+| 30% | Nearest site, least loaded | 2 | 2.06 to 2.15 | 4.32 to 4.59 |
+| 30% | llm-d | 5 | 1.22 to 1.39 | 3.16 to 4.33 |
+| 30% | Humboldt | 4 | 0.75 to 0.95 | 2.28 to 2.67 |
 
-With the gateway fault below fixed, Humboldt was ahead of llm-d in every run at both loads. Six earlier Humboldt runs made with the fault are left out: five had a matching llm-d run, and in three of those Humboldt trailed on p95. Repeat runs differ by up to about 25%, and there are few of them, so treat the size of the gap as approximate. The simulator gives Humboldt a p95 of about 0.6 s and 0.7 s here; the live figures are somewhat higher, most likely because processing large prompts takes real computer time, which running at five times speed multiplies.
+With the gateway fault below fixed, Humboldt was ahead of llm-d in every run at both loads. Six earlier Humboldt runs made with the fault are left out: five had a matching llm-d run, and in three of those Humboldt trailed on p95. Repeat runs of the same router differ, llm-d's the most (p95 0.75 s to 1.19 s at 20% load), and there are few of them, so treat the size of the gap as approximate. The last run of each was repeated on 22 December after the gateway was reorganised. One typical-routing run that day was discarded and repeated: a fault in the simulated server, since fixed, left one reply hanging until it timed out. The simulator gives Humboldt a p95 of about 0.6 s and 0.7 s here; the live figures are somewhat higher, most likely because processing large prompts takes real computer time, which running at five times speed multiplies.
 
 **Correction.** An earlier version of this section said the gateway had been fixed to track queued prompt work. That fix only reached servers edited in the console, not servers loaded from the config file, so it was not active in the live runs published then (`live_copilot_v1.json`: Humboldt 0.88 s against llm-d 0.84 s at 20% load). It is active now, and `test_gateway_sees_a_long_prompt_queued_on_a_server_from_the_config` covers it.
 

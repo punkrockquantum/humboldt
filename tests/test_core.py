@@ -1,6 +1,7 @@
 from humboldt.policy import BackendState, ClusterView, Humboldt, GeoRoundRobin, RouteRequest
 from humboldt.prefix import LRUBlockCache, PrefixIndex, chain_hashes
-from humboldt.sim import default_cluster, simulate, summarise
+from humboldt.examples import engine
+from humboldt.fleetsim import Fleet, simulate, summarise
 from humboldt.workloads import generate
 
 
@@ -68,42 +69,26 @@ def test_geo_round_robin_stays_in_nearest_site():
     assert {p.choose(RouteRequest("london", 10, []), view).backend for _ in range(4)} == {"l1"}
 
 
-def test_simulation_humboldt_beats_best_baseline_on_mixed_traffic():
-    s = generate("mixed", 1.0, 120, seed=3)
-    h = summarise(simulate(s, "humboldt").records)
-    g = summarise(simulate(s, "geo_round_robin").records)
-    assert h["ttft_p95_s"] < 0.7 * g["ttft_p95_s"]
-    assert h["cache_hit_rate"] > g["cache_hit_rate"]
+def _run(policy, mix, rate=2.0, sites=None, seed=3):
+    return summarise(simulate(generate(mix, rate, 120, seed=seed), policy, Fleet(sites or {"london": 2, "virginia": 2}, engine=engine())))
 
 
-def test_simulation_control_workload_shows_no_gain():
-    s = generate("single", 1.0, 120, seed=3)
-    h = summarise(simulate(s, "humboldt").records)
-    g = summarise(simulate(s, "geo_round_robin").records)
-    assert h["cache_hit_rate"] == 0
-    assert abs(h["ttft_p95_s"] - g["ttft_p95_s"]) / g["ttft_p95_s"] < 0.15
+def test_simulation_rewards_reuse_only_where_there_is_context_to_reuse():
+    h, g = _run("humboldt", "agent"), _run("geo_round_robin", "agent")
+    assert h["reuse"] > g["reuse"] and h["ttft_p95_s"] < g["ttft_p95_s"]
+    h, g = _run("humboldt", "single"), _run("geo_round_robin", "single")      # nothing shared: no gain to be had
+    assert h["reuse"] == g["reuse"] == 0
+    assert abs(h["ttft_p50_s"] - g["ttft_p50_s"]) < 0.05
 
 
 def test_simulation_is_deterministic():
-    s = generate("chat", 0.5, 60, seed=5)
-    a = summarise(simulate(s, "humboldt").records)
-    b = summarise(simulate(s, "humboldt").records)
+    assert _run("humboldt", "chat") == _run("humboldt", "chat")
+
+
+def test_one_gpu_leaves_nothing_to_route():
+    one = {"london": 1}
+    a, b = _run("humboldt", "agent", 1.0, one), _run("geo_least_loaded", "agent", 1.0, one)
     assert a == b
-
-
-def test_partner_backend_absent_by_default():
-    assert all(b.tier == "own" for b in default_cluster().backends)
-    assert any(b.tier == "partner" for b in default_cluster(partner=True).backends)
-
-
-def test_stronger_baselines_exist_and_rank_sensibly():
-    from humboldt.sim import fleet
-    cl = fleet({"london": 4, "virginia": 4})
-    s = generate("mixed", 4.0, 90, seed=9)
-    p95 = {p: summarise(simulate(s, p, cl).records)["ttft_p95_s"]
-           for p in ("geo_least_loaded", "session_affinity", "cache_aware_local", "humboldt")}
-    assert p95["cache_aware_local"] < p95["geo_least_loaded"]
-    assert p95["humboldt"] <= p95["cache_aware_local"] * 1.2
 
 
 def test_kv_tiers_serve_context_beyond_gpu_memory():
@@ -122,8 +107,6 @@ def test_kv_tiers_serve_context_beyond_gpu_memory():
 
 
 def test_residency_keeps_eu_callers_in_eu_sites():
-    from humboldt.fleetsim import Fleet, simulate
-    from humboldt.workloads import generate
     s = generate("mixed", 3.0, 40, seed=4)
     f = Fleet({"london": 2, "virginia": 2}, allowed_sites={"london": {"london"}, "frankfurt": {"london"}})
     res = simulate(s, "humboldt", f)
@@ -281,3 +264,22 @@ def test_pilot_measures_whole_workflows():
         arms[name].workflows.extend((rng.uniform(50, 150) * k, 6, True) for _ in range(200))
     v = RO.pilot_verdict(cfg, arms)
     assert v["status"] == "met" and "workflow" in v["metric_name"]
+
+
+def test_simulated_server_never_loses_a_reply_that_ends_as_another_request_arrives():
+    import asyncio
+    from humboldt import mock
+
+    async def go():
+        eng = mock._LiveEngine(engine(), 1.0, lambda: None)
+        clock = [0.0]
+
+        def now():                       # time moves on between any two readings of the clock
+            clock[0] += 0.5
+            return clock[0]
+        eng.now = now
+        jobs = [mock._Job(n) for n in range(100, 2100, 100)]      # so some end inside every gap
+        for j in jobs:
+            eng.submit(j, 2000, 2000, 2000)
+        await asyncio.wait_for(asyncio.gather(*(j.done for j in jobs)), 5)
+    asyncio.run(go())

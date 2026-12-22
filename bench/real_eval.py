@@ -1,6 +1,5 @@
 """Evaluation on real production traces.
 
-    python scripts/fetch_traces.py        # once: downloads the traces into data/
     python -m bench.real_eval             # writes results/real_eval.json
 
 Humboldt's first settings were fixed on synthetic traffic (those results: real_eval_v1.json).
@@ -24,33 +23,11 @@ import time
 from multiprocessing import Pool
 from pathlib import Path
 
-from humboldt.engine import EngineParams
+from humboldt.examples import COPILOT_WINDOW_S, EVEN, ROUTERS, UNEVEN, engine, sessions
 from humboldt.fleetsim import Fleet, simulate, summarise
-from humboldt.traces import copilot, mooncake
 
-ROUTERS = {"typical": "geo_least_loaded", "llmd": "llmd", "humboldt": "humboldt"}
-BALANCED = {"london": 0.40, "frankfurt": 0.25, "virginia": 0.35}
-UNEVEN = {"london": 0.70, "frankfurt": 0.20, "virginia": 0.10}
+BALANCED, WINDOW, params = EVEN, COPILOT_WINDOW_S, engine
 EU_RESIDENCY = {"london": {"london"}, "frankfurt": {"london"}, "virginia": {"london", "virginia"}}
-WINDOW = 900            # seconds of Copilot traffic per run (two windows: 0-15 and 15-30 minutes of the peak hour)
-MOONCAKE_SPAN_S = 3536  # Mooncake traces cover just under an hour
-
-
-def params():
-    return EngineParams(**json.loads(Path("results/calibration.json").read_text())["fitted_fp8"])
-
-
-def sessions(trace, window, shares, load):
-    """window 0 or 1: two non-overlapping slices of each trace."""
-    if trace == "copilot":
-        ss = copilot(shares=shares, sample=load)
-        lo, hi = window * WINDOW, (window + 1) * WINDOW
-        out = [s for s in ss if lo <= s.start_s < hi]
-        for s in out:
-            s.start_s -= lo
-        return out
-    half = MOONCAKE_SPAN_S / 2            # the two halves of the hour-long trace
-    return mooncake(trace, shares=shares, start_s=window * half, duration_s=half, speed=load)
 
 
 def _key(job):

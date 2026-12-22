@@ -6,8 +6,8 @@ All the real data Humboldt uses: what it is, its licence, and where it is used. 
 
 | Source | What it is | Licence | Used for | How to get it |
 |---|---|---|---|---|
-| [GitHub Copilot coding-agent trace](https://github.com/Azure/AzurePublicDataset), June 2026 | Per-call timing and token counts from production coding agents | CC BY 4.0 | Main evidence, console replay | `scripts/fetch_traces.py` |
-| [Mooncake / Kimi traces](https://github.com/kvcache-ai/Mooncake) (FAST '25) | Conversation, tool-agent and synthetic traces with 512-token prefix block hashes | Apache 2.0 | Chat and tool-agent evidence | `scripts/fetch_traces.py` |
+| [GitHub Copilot coding-agent trace](https://github.com/Azure/AzurePublicDataset), June 2026 | Per-call timing and token counts from production coding agents | CC BY 4.0 | Main evidence, examples, console replay | Ships in `humboldt/data/` (busiest hour, numbers only) |
+| [Mooncake / Kimi traces](https://github.com/kvcache-ai/Mooncake) (FAST '25) | Conversation, tool-agent and synthetic traces with 512-token prefix block hashes | Apache 2.0 | Chat and tool evidence, examples | Ships in `humboldt/data/`; synthetic trace from `scripts/fetch_traces.py` |
 | [Azure LLM inference trace 2024](https://github.com/Azure/AzurePublicDataset) | A week of request arrivals, code and conversation | CC BY 4.0 | Daily load shape (peak to mean) | `scripts/fetch_traces.py` |
 | [FreeInference agentic trace](https://huggingface.co/datasets/harvardMadsys/freeinference_agentic_trace) (Harvard) | Real agent sessions with sub-agents, time to first token, prompt, completion and cached tokens, and 16-token block IDs | CC BY 4.0 | Loader built (`traces.freeinference`) | `scripts/fetch_traces.py --hf` |
 | [LMCache agentic traces](https://huggingface.co/datasets/sammshen/lmcache-agentic-traces) | Multi-turn agent conversations with full text, gaps between calls and output lengths | CC BY 4.0 | Loader built (`traces.lmcache_agentic`); can drive real GPUs with real text | `scripts/fetch_traces.py --hf` |

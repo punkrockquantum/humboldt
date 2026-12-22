@@ -1,6 +1,6 @@
 """Data for the console's opening comparison: a replay of real traffic on the calibrated fleet model.
 
-    python -m humboldt.showcase          # needs data/ from scripts/fetch_traces.py; writes humboldt/ui/showcase.json
+    python -m humboldt.showcase          # writes humboldt/ui/showcase.json
 
 Traffic: the busiest hour of GitHub Copilot's published coding-agent trace (1 June
 2026, 11:00-12:00 UTC; Azure Public Dataset, CC-BY 4.0): real sessions, real
@@ -20,7 +20,7 @@ from pathlib import Path
 
 from .engine import EngineParams
 from .fleetsim import Fleet, simulate, summarise
-from .sim import pct
+from .stats import pct
 from .traces import copilot
 
 SITES = {"london": 4, "virginia": 4}
@@ -87,7 +87,7 @@ def side(res, names, seed, max_running):
 
 
 def build() -> dict:
-    p = EngineParams(**json.loads(Path("results/calibration.json").read_text())["fitted_fp8"])
+    p = EngineParams.h100_llama8b_calibrated()
     fleet = Fleet(SITES, engine=p)
     names = [f"{site[:3]}-{i + 1:02d}" for site, k in SITES.items() for i in range(k)]
     sessions = [s for s in copilot(shares=SHARES, sample=SAMPLE) if s.start_s < WINDOW[1]]

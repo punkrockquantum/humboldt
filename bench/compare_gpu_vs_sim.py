@@ -29,10 +29,14 @@ def main():
     for f in sorted(Path("results").glob("gpu_*.json")):
         run = json.loads(f.read_text())
         trace, load = run["config"]["trace"], run["config"]["load"]
-        ss = [s for s in sessions(trace, run["config"]["window"], BALANCED, load) if s.start_s < run["config"]["duration"]]
+        conf = run["config"]
+        ss = [s for s in sessions(trace, conf["window"], BALANCED, load, conf.get("max_prompt")) if s.start_s < conf["duration"]]
         report[trace] = {}
         for policy, measured in run["policies"].items():
-            sim = summarise(simulate(ss, policy, Fleet(sites, engine=params(), rtt_ms=rtt, block_tokens=cfg.get("block_tokens", 16) * 16)))
+            res = simulate(ss, policy, Fleet(sites, engine=params(), rtt_ms=rtt, block_tokens=cfg.get("block_tokens", 16) * 16))
+            if conf.get("stop_after"):                       # the benchmark sent nothing after this
+                res.records = [r for r in res.records if r[9] < conf["stop_after"]]
+            sim = summarise(res)
             row = {k: {"measured": measured.get(k), "simulated": round(sim[k], 3)} for k in ("ttft_p50_s", "ttft_p95_s", "ttft_p99_s")}
             report[trace][policy] = row
             print(trace, policy, " ".join(f"{k}: {v['measured']:.2f} measured / {v['simulated']:.2f} simulated" for k, v in row.items()))

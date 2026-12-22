@@ -3,10 +3,33 @@ on: [push, pull_request]
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      matrix: {python: ["3.10", "3.13"]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "${{ matrix.python }}"}
+      - run: pip install -e ".[dev]"
+      - run: playwright install --with-deps chromium
+      - run: pytest -q
+      - name: Every published figure matches the results, and a sample re-runs to the same numbers
+        run: python scripts/check_claims.py --rerun
+  install:
+    name: a stranger's first five minutes
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - run: pip install -e ".[dev]"
-      - run: pytest -q
-      - run: python -m bench.run_sim --quick --out /tmp/sim.json
+      - name: Install the built package, away from the source tree
+        run: |
+          pip install build && python -m build --wheel && pip install dist/*.whl
+          cd /tmp && humboldt --version && humboldt examples run chat.two-small.even.35
+          humboldt demo --seconds 20
+      - name: Docker
+        run: |
+          docker build -t humboldt .
+          docker run -d --name h -p 8000:8000 humboldt
+          for i in $(seq 1 40); do curl -sf localhost:8000/healthz && break; sleep 1; done
+          curl -sf localhost:8000/ui | grep -q Humboldt
+          docker logs h | grep "Sign in"

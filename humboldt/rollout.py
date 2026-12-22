@@ -21,9 +21,10 @@ import hashlib
 import time
 from collections import deque
 
-from .sim import pct
+from .stats import pct
 from .stats import bootstrap_diff, by_session, cluster_bootstrap_diff
 
+ERROR_CHECK_AFTER = 50           # attempts on Humboldt's side before its error rate is judged
 DEFAULTS = {"mode": "full", "canary_pct": 5, "split_pct": 50, "control_policy": "geo_round_robin",
             "guardrail": {"max_p95_regression_pct": 20, "max_error_rate_pct": 2, "min_requests": 200,
                           "min_conversations": 20}}
@@ -87,7 +88,7 @@ def _groups(arm, cap_samples: int = 6000, seed: int = 1, kind: str = "ttft") -> 
     """The arm's samples grouped by conversation, thinned to whole conversations if very large."""
     import random
     groups = [[w[0]] for w in arm.workflows] if kind == "workflow" else \
-        by_session(list(getattr(arm, kind)), list(arm.sessions))
+        by_session(*arm.samples(kind))
     if sum(map(len, groups)) > cap_samples:
         rng = random.Random(seed)
         rng.shuffle(groups)
@@ -110,11 +111,14 @@ def check_guardrail(cfg, arms: dict) -> str | None:
         return None
     g = r["guardrail"]
     t, c = arms.get(cfg.policy), arms.get(r["control_policy"])
+    # errors first, counting failures as evidence: a side that fails everything never completes a request
+    if t and t.requests + t.errors >= ERROR_CHECK_AFTER:
+        rate = lambda a: 100 * a.errors / max(1, a.requests + a.errors) if a else 0.0
+        if rate(t) > g["max_error_rate_pct"] and rate(t) > rate(c):
+            return (f"Humboldt's error rate reached {rate(t):.1f}%, above the {g['max_error_rate_pct']}% limit "
+                    f"(current setup: {rate(c):.1f}%)")
     if not t or not c or t.requests < g["min_requests"] or c.requests < g["min_requests"]:
         return None
-    err = 100 * t.errors / max(1, t.requests + t.errors)
-    if err > g["max_error_rate_pct"]:
-        return f"Humboldt's error rate reached {err:.1f}%, above the {g['max_error_rate_pct']}% limit"
     tg, cg = _groups(t), _groups(c)
     if min(len(tg), len(cg)) < int(g.get("min_conversations", 20)):
         return None
@@ -156,7 +160,7 @@ def pilot_verdict(cfg, arms: dict) -> dict:
     d["ci95_low"], d["ci95_high"] = d["ci_low"], d["ci_high"]
     target = -abs(float(plan.get("target_improvement_pct", 20))) / 100
     def value(arm):
-        v = [w[0] for w in arm.workflows] if kind == "workflow" else list(getattr(arm, kind))
+        v = [w[0] for w in arm.workflows] if kind == "workflow" else arm.samples(kind)[0]
         return sum(v) / len(v) if p is None else pct(v, p)
 
     out = {"metric": plan["metric"], "metric_name": METRIC_NAMES[plan["metric"]], "target_change": target, "change": d["relative_change"],

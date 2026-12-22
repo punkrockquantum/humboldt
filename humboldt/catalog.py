@@ -48,7 +48,9 @@ PROVIDERS = {
 
 POLICY_INFO = {
     "humboldt": "Sends each request where it will start answering soonest: warm context, load and network distance together.",
-    "geo_round_robin": "Nearest site, then takes turns within it. What most GPU clouds do today.",
+    "geo_least_loaded": "Nearest site, then the server with the fewest requests in flight. A common set-up.",
+    "geo_round_robin": "Nearest site, then takes turns within it. The simplest set-up.",
+    "llmd": "The default scoring of the open-source llm-d scheduler, run within the nearest site. For comparison.",
     "least_loaded": "Whichever server has the fewest requests in flight, anywhere.",
     "round_robin": "Takes turns across every server.",
 }
@@ -68,12 +70,12 @@ def estimate(gpu: str, model: str, gpu_count: int | None = None) -> dict:
         note = ("General defaults for a managed API. The router refines its view from live timings."
                 if g and not g["mem_gb"] else
                 "This model isn't in the catalogue, so these are general defaults. Edit them if you have measured numbers.")
-        return {"slots": 16, "prefill_tps": 4000.0, "decode_tps": 50.0, "cache_tokens": 200_000,
+        return {"slots": 64, "prefill_tps": 4000.0, "decode_tps": 50.0, "cache_tokens": 200_000,
                 "gpu_count": gpu_count or 1, "note": note}
     n = gpu_count or gpus_per_replica(gpu, model)
     free_gb = max(0.0, n * g["mem_gb"] * 0.9 - m["weights_gb"])
     cache_tokens = int(free_gb * 1e9 / m["kv_bytes"])
-    slots = 16 if cache_tokens > 200_000 else 8
+    slots = 256 if cache_tokens > 200_000 else 64      # vLLM's default is 256 running requests; less when memory is tight
     prefill_total = 0.4 * n * g["tflops"] * 1e12 / (2 * m["params_b"] * 1e9)
     decode = 0.4 * n * g["bw_tbs"] * 1e12 / (m["weights_gb"] * 1e9)
     return {"slots": slots, "prefill_tps": round(prefill_total, -1),

@@ -5,39 +5,30 @@
  "results": [
   {
    "target_rps": 100.0,
-   "achieved_rps": 89.7,
+   "achieved_rps": 91.7,
    "errors": 0,
    "router_overhead_p50_ms": 0.5,
-   "router_overhead_p99_ms": 1.78,
-   "client_latency_p50_ms": 10.6,
-   "client_latency_p99_ms": 18.3
+   "router_overhead_p99_ms": 1.33,
+   "client_latency_p50_ms": 8.5,
+   "client_latency_p99_ms": 19.6
   },
   {
    "target_rps": 250.0,
-   "achieved_rps": 213.5,
+   "achieved_rps": 201.2,
    "errors": 0,
-   "router_overhead_p50_ms": 0.46,
-   "router_overhead_p99_ms": 1.78,
-   "client_latency_p50_ms": 12.4,
-   "client_latency_p99_ms": 30.1
+   "router_overhead_p50_ms": 0.48,
+   "router_overhead_p99_ms": 1.85,
+   "client_latency_p50_ms": 12.0,
+   "client_latency_p99_ms": 91.7
   },
   {
    "target_rps": 500.0,
-   "achieved_rps": 116.1,
-   "errors": 1,
-   "router_overhead_p50_ms": 0.46,
-   "router_overhead_p99_ms": 63.06,
-   "client_latency_p50_ms": 11904.2,
-   "client_latency_p99_ms": 17262.3
-  },
-  {
-   "target_rps": 800.0,
-   "achieved_rps": 117.7,
-   "errors": 5,
-   "router_overhead_p50_ms": 0.45,
-   "router_overhead_p99_ms": 1.55,
-   "client_latency_p50_ms": 8361.2,
-   "client_latency_p99_ms": 13791.6
+   "achieved_rps": 47.2,
+   "errors": 51,
+   "router_overhead_p50_ms": 0.51,
+   "router_overhead_p99_ms": 12.64,
+   "client_latency_p50_ms": 17777.0,
+   "client_latency_p99_ms": 33646.7
   }
  ]
 }

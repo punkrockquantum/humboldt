@@ -17,7 +17,7 @@ Humboldt runs inside your environment: your cloud account, your data centre, or 
 | Prompt and response text | **No** | Passed through to your server only | Not kept |
 | Prefix hashes (one-way, per block) | Yes | Gateway memory | Until restart, or evicted when full |
 | Workflow IDs, if clients send them | Only as a one-way hash, with start time and call count | Gateway memory | Until reported complete, or restart |
-| Token counts and timings | Yes | Gateway memory, last 20,000 per policy | Until restart |
+| Token counts and timings | Yes | Gateway memory, last 20,000 per policy. During a pilot, also a file beside the config (mode 0600) holding timings and hashed conversation IDs, so a restart does not lose the measurement | Until restart, or until you reset the measurement |
 | Routing decisions and reasons | Yes | Gateway memory, last 500 | Until restart |
 | Configuration | Yes | YAML file you choose | Until you change it |
 | API keys for your endpoints | Yes | Separate file beside the config, readable only by the gateway's user (mode 0600) | Until you delete them |
@@ -48,7 +48,7 @@ Set per caller region in the console (Routing, "Where callers' data may go") or 
 - **Shadow mode:** Humboldt decides in parallel and records what it would have done. No traffic is changed.
 - **Canary:** a small share of conversations, split by session.
 - **Safety switch:** once both sides have enough requests, everything goes back to your current setup automatically if Humboldt's error rate is above the limit, or its p95 time to first token is worse than allowed with 90% confidence (this needs at least 20 conversations per side). **Stop now** does the same by hand.
-- **Failover:** a request that fails on one server is retried on another allowed server.
+- **Failover:** a request that fails on one server is retried on another allowed server. A server that answers "too many requests" is skipped for that request without being marked as down.
 
 ## Not yet in place
 
@@ -64,4 +64,4 @@ Your security review should know these:
 ## Third parties and licences
 
 - **Inside Humboldt:** no third-party services. Python dependencies: FastAPI, Uvicorn, HTTPX, PyYAML. Fonts are embedded (SIL Open Font License).
-- **Benchmark data** (not shipped with the product): Mooncake traces (Apache 2.0); GitHub Copilot and Azure traces, FreeInference and LMCache agentic traces (CC BY 4.0).
+- **Benchmark data:** the package ships reduced GitHub Copilot (CC BY 4.0) and Mooncake (Apache 2.0) traces, which hold times, token counts and block IDs and no text. Azure, FreeInference and LMCache traces (CC BY 4.0) are downloaded only if you ask.

@@ -1,10 +1,22 @@
 """Live A/B statistics with bootstrap confidence intervals."""
 from __future__ import annotations
 
+import math
 import random
 from collections import deque
 
-from .sim import pct
+
+def pct(values, p):
+    if not values:
+        return float("nan")
+    v = sorted(values)
+    k = (len(v) - 1) * p / 100
+    lo, hi = math.floor(k), math.ceil(k)
+    return v[lo] + (v[hi] - v[lo]) * (k - lo)
+
+
+def _or_none(values: list, p: float):
+    return pct(values, p) if values else None
 
 
 class ArmStats:
@@ -31,17 +43,37 @@ class ArmStats:
             self.cached_reported += 1
             self.cached_tokens += cached_tokens
 
+    def samples(self, kind: str) -> tuple[list, list]:
+        """(values, conversations) for ttft or e2e, leaving out replies whose first token could not be seen."""
+        pairs = [(v, s) for v, s in zip(getattr(self, kind), self.sessions) if v is not None]
+        return [p[0] for p in pairs], [p[1] for p in pairs]
+
+    _SERIES = ("ttft", "e2e", "overhead_ms", "sessions", "workflows")
+    _COUNTS = ("prompt_tokens", "cached_tokens", "cached_reported", "errors", "requests")
+
+    def dump(self) -> dict:
+        return {**{k: list(getattr(self, k)) for k in self._SERIES}, **{k: getattr(self, k) for k in self._COUNTS}}
+
+    @classmethod
+    def load(cls, d: dict) -> "ArmStats":
+        a = cls()
+        for k in cls._SERIES:
+            getattr(a, k).extend(tuple(x) if isinstance(x, list) else x for x in d[k])
+        for k in cls._COUNTS:
+            setattr(a, k, int(d[k]))
+        return a
+
     def summary(self) -> dict:
-        t = list(self.ttft)
+        t = self.samples("ttft")[0]
         return {
             "requests": self.requests,
             "errors": self.errors,
-            "ttft_p50_s": pct(t, 50),
-            "ttft_p95_s": pct(t, 95),
-            "e2e_p50_s": pct(list(self.e2e), 50),
+            "ttft_p50_s": _or_none(t, 50),
+            "ttft_p95_s": _or_none(t, 95),
+            "e2e_p50_s": _or_none(list(self.e2e), 50),
             "e2e_mean_s": sum(self.e2e) / len(self.e2e) if self.e2e else None,
-            "router_overhead_p50_ms": pct(list(self.overhead_ms), 50),
-            "router_overhead_p99_ms": pct(list(self.overhead_ms), 99),
+            "router_overhead_p50_ms": _or_none(list(self.overhead_ms), 50),
+            "router_overhead_p99_ms": _or_none(list(self.overhead_ms), 99),
             "cache_hit_rate": (self.cached_tokens / self.prompt_tokens)
             if self.prompt_tokens and self.cached_reported else None,
         }

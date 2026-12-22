@@ -14,7 +14,8 @@ Sources (all public):
     https://github.com/Azure/AzurePublicDataset/blob/master/AzureLLMInferenceDataset2024.md
     A week of request arrivals: the real daily load curve.
 
-`python scripts/fetch_traces.py` downloads them into data/ (not committed).
+The Mooncake and Copilot files used by the evidence ship in humboldt/data/ (licences in its README).
+`python scripts/fetch_traces.py` downloads the originals into data/ (not committed).
 
 None of the traces say where callers are. Regions are assigned per session with a
 fixed hash, using stated shares: that is an assumption, reported as such.
@@ -29,8 +30,15 @@ from pathlib import Path
 
 from .workloads import Session, Turn
 
-DATA = Path(__file__).resolve().parent.parent / "data"
+DATA = Path(__file__).resolve().parent.parent / "data"      # optional: full downloads from scripts/fetch_traces.py
+SHIPPED = Path(__file__).resolve().parent / "data"          # the traces used by the evidence, in the package
 MOONCAKE_BLOCK = 512
+
+
+def _open(relative: str):
+    """The shipped copy of a trace, or one downloaded into data/."""
+    shipped = SHIPPED / (Path(relative).name + ".gz")
+    return gzip.open(shipped, "rt", encoding="utf-8") if shipped.exists() else (DATA / relative).open(encoding="utf-8")
 
 
 def assign_region(key: str, shares: dict) -> str:
@@ -50,7 +58,7 @@ def mooncake(name: str = "conversation_trace", shares: dict | None = None, start
     speed > 1 compresses time, raising the request rate by that factor."""
     shares = shares or {"london": 0.40, "frankfurt": 0.25, "virginia": 0.35}
     out = []
-    for i, line in enumerate(open(DATA / "mooncake" / f"{name}.jsonl")):
+    for i, line in enumerate(_open(f"mooncake/{name}.jsonl")):
         r = json.loads(line)
         t = r["timestamp"] / 1000
         if t < start_s or (duration_s is not None and t >= start_s + duration_s):
@@ -102,8 +110,7 @@ def copilot(path: Path | None = None, shares: dict | None = None, max_prompt: in
     reuses it; when the context was rewritten (shorter than before) only the part both share
     counts as a prefix, the most favourable reading for every router alike."""
     shares = shares or {"london": 0.40, "frankfurt": 0.25, "virginia": 0.35}
-    path = path or DATA / "copilot_hour.json"
-    data = json.loads(path.read_text())
+    data = json.loads(path.read_text() if path else _open("copilot_hour.json").read())
     out = []
     for s in data["sessions"]:
         if sample < 1.0 and int(hashlib.blake2b(s["id"].encode(), digest_size=4).hexdigest(), 16) / 2 ** 32 >= sample:
@@ -205,7 +212,7 @@ def freeinference(paths, shares: dict | None = None, max_sessions: int | None = 
             prompt += tok["prompt"]
             cached += tok.get("cached") or 0
         sessions.append(sess)
-    from .sim import pct
+    from .stats import pct
     stats = {"sessions": len(sessions), "requests": sum(len(s.turns) for s in sessions),
              "production_cached_share": cached / prompt if prompt else None,
              "production_ttft_p50_s": pct(ttft, 50) if ttft else None,
